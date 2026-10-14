@@ -6,20 +6,21 @@ import { mkdir, writeFile, readFile, access } from 'node:fs/promises';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import type { ServerResponse } from 'node:http';
 import {
-  Id, CreateProjectSchema, SubmitMessageSchema, SettingsSchema, type Settings,
+  Id, CreateProjectSchema, SubmitMessageSchema, SettingsSchema, SettingsUpdateSchema, ModelListRequestSchema,
   type ModelCapability, type EdaCapability, type RunEvent,
   StartResearchSchema, SearchPartsSchema, SelectCandidateSchema, ConfirmSelectionSchema, CandidateSchema,
   CaptureSchematicSchema,
 } from '@harderagent/contracts';
-import { converse, probeModel, ModelError, redact } from '@harderagent/agent';
+import { converse, probeModel, listModels, ModelError } from '@harderagent/agent';
 import { inspectEda, createEdaPartsProvider, createSchematicProvider, LibraryError, type PartsProvider, type SchematicProvider } from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 import { ResearchEngine } from './research.js';
 import { Schematics, svgWithoutGrid } from './schematics.js';
+import { Credentials } from './credentials.js';
 import type { Evidence } from '@harderagent/contracts';
 
 export type AppOptions = {
-  dataDir: string; apiKey?: string; settings: Settings; webRoot?: string;
+  dataDir: string; apiKey?: string; settings: z.input<typeof SettingsSchema>; webRoot?: string;
   edaProbe?: (path: string) => Promise<EdaCapability>; modelTimeoutMs?: number;
   partsProvider?: PartsProvider; readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>; researchSource?: 'live' | 'test';
   schematicProvider?: SchematicProvider;
@@ -28,12 +29,17 @@ export async function createApp(options: AppOptions) {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
   const store = new Store(resolve(options.dataDir), SettingsSchema.parse(options.settings));
   store.recoverRuns();
-  const key = options.apiKey ?? '';
-  if (key && JSON.stringify(store.settings()).includes(key)) {
+  let credentials: Credentials;
+  try { credentials = await Credentials.open(resolve(options.dataDir), SettingsSchema.parse(options.settings), options.apiKey); }
+  catch (error) { store.close(); throw error; }
+  const key = () => credentials.get(store.settings());
+  const hide = (value: string) => credentials.hide(value);
+  const safeJson = (value: unknown, space?: number) => JSON.stringify(value, (_name, field) => typeof field === 'string' ? hide(field) : field, space);
+  if (safeJson(store.settings()) !== JSON.stringify(store.settings())) {
     store.close();
     throw new Error('Service credentials must not appear in public settings');
   }
-  const research = new ResearchEngine(store, { apiKey: key, parts: options.partsProvider ?? createEdaPartsProvider(() => store.settings().cliPath), timeoutMs: options.modelTimeoutMs, readSource: options.readSource, source: options.researchSource });
+  const research = new ResearchEngine(store, { get apiKey() { return key(); }, hide, parts: options.partsProvider ?? createEdaPartsProvider(() => store.settings().cliPath), timeoutMs: options.modelTimeoutMs, readSource: options.readSource, source: options.researchSource });
   const schematics = new Schematics(store, options.schematicProvider ?? createSchematicProvider(() => store.settings().cliPath), resolve(options.dataDir));
   const jobs = new Map<string, { controller: AbortController; promise: Promise<void> }>();
   const streams = new Set<ServerResponse>();
@@ -41,15 +47,16 @@ export async function createApp(options: AppOptions) {
   let modelCheck: { settings: string; result: ModelCapability } | undefined;
   let edaCheck: { path: string; at: number; promise: Promise<EdaCapability> } | undefined;
   let probingModel = false;
+  let savingSettings = false;
 
   function modelCapability(): ModelCapability {
     const settings = store.settings();
     if (modelCheck?.settings === JSON.stringify(settings)) return modelCheck.result;
-    const configured = !!key && !!settings.modelName;
+    const configured = !!key() && !!settings.modelName;
     return {
-      status: configured ? 'unverified' : 'unconfigured', keyConfigured: !!key,
+      status: configured ? 'unverified' : 'unconfigured', keyConfigured: !!key(),
       baseUrl: settings.modelBaseUrl, model: settings.modelName, checkedAt: null,
-      reason: configured ? '已配置；尚未验证工具调用及结果回传' : !key ? '未配置服务端 OPENAI_API_KEY；需求仍可保存' : '请选择模型名称；需求仍可保存',
+      reason: configured ? '已配置；尚未验证工具调用及结果回传' : !key() ? '请在连接设置中配置当前地址的 API Key；需求仍可保存' : '请选择模型名称；需求仍可保存',
     };
   }
   async function edaCapability(force = false) {
@@ -60,6 +67,7 @@ export async function createApp(options: AppOptions) {
     return edaCheck.promise;
   }
   const paramsId = (params: unknown, field: string) => Id.parse((params as Record<string, unknown>)[field]);
+  function settingsReady() { if (savingSettings) throw new AppError(409, 'settings_busy', '正在保存连接配置，请稍后重试'); }
 
   app.addHook('onRequest', async request => {
     const host = request.headers.host ?? '';
@@ -68,16 +76,18 @@ export async function createApp(options: AppOptions) {
     const allowedOrigins = new Set([`http://${host}`, 'http://127.0.0.1:5173', 'http://localhost:5173']);
     if ((origin && !allowedOrigins.has(origin)) || request.headers['sec-fetch-site'] === 'cross-site') throw new AppError(403, 'invalid_origin', '请求来源不被允许');
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) && !request.headers['content-type']?.startsWith('application/json')) throw new AppError(415, 'json_required', '写入请求需要 JSON 内容');
+    if (savingSettings && request.method !== 'GET') throw new AppError(409, 'settings_busy', '正在保存连接配置，请稍后重试');
   });
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof z.ZodError) return reply.code(400).send({ error: { code: 'invalid_input', message: '输入格式无效，请检查字段与长度' } });
-    if (error instanceof AppError) return reply.code(error.status).send({ error: { code: error.code, message: redact(error.message, key) } });
-    if (error instanceof ModelError) return reply.code(502).send({ error: { code: error.code, message: redact(error.message, key) } });
-    if (error instanceof LibraryError) return reply.code(503).send({ error: { code: 'library_unavailable', message: redact(error.message, key) } });
+    if (error instanceof AppError) return reply.code(error.status).send({ error: { code: error.code, message: hide(error.message) } });
+    if (error instanceof ModelError) return reply.code(502).send({ error: { code: error.code, message: hide(error.message) } });
+    if (error instanceof LibraryError) return reply.code(503).send({ error: { code: 'library_unavailable', message: hide(error.message) } });
     const status = (error as { statusCode?: number }).statusCode;
     return reply.code(status && status < 500 ? status : 500).send({ error: { code: 'request_failed', message: status && status < 500 ? '请求无法处理，请检查请求格式' : '本地服务无法完成请求，请检查数据目录和运行环境' } });
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: 'not_found', message: '未找到请求的资源' } }));
+  app.addHook('preSerialization', async (_request, _reply, payload) => JSON.parse(safeJson(payload)));
 
   function enqueue(id: string) {
     const controller = new AbortController();
@@ -86,11 +96,12 @@ export async function createApp(options: AppOptions) {
       if (run.status === 'cancelled') return;
       if (controller.signal.aborted || run.status === 'cancelling') { store.setState(id, 'cancelled', '已取消；已保存需求仍保留'); return; }
       if (shuttingDown) { store.setState(id, 'blocked', '服务已停止，请手动恢复', true); return; }
-      if (!key || !store.settings().modelName) { store.setState(id, 'blocked', modelCapability().reason); return; }
+      if (!key() || !store.settings().modelName) { store.setState(id, 'blocked', modelCapability().reason); return; }
       store.setState(id, 'running');
       try {
         const pendingResearch = store.runEvents(id).some(e => e.kind === 'tool' && e.payload.name === 'request_research' && e.payload.access === 'research_request');
-        const answer = await converse({ settings: store.settings(), apiKey: key, signal: controller.signal, timeoutMs: options.modelTimeoutMs }, store.detail(run.projectId), name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : 'read_only' }), pendingResearch);
+        const answer = await converse({ settings: store.settings(), apiKey: key(), signal: controller.signal, timeoutMs: options.modelTimeoutMs }, store.detail(run.projectId), name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : 'read_only' }), pendingResearch);
+        answer.content = hide(answer.content);
         if (shuttingDown) { store.setState(id, 'blocked', '服务曾中断，请核对后手动恢复', true); return; }
         if (controller.signal.aborted) { store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留'); return; }
         if (store.project(run.projectId).revision !== run.revision) { store.setState(id, 'blocked', '需求修订已变更，旧回复未写入'); return; }
@@ -99,7 +110,7 @@ export async function createApp(options: AppOptions) {
       } catch (error) {
         if (shuttingDown) store.setState(id, 'blocked', '服务曾中断；请核对后手动恢复', true);
         else if (controller.signal.aborted) store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留');
-        else store.setState(id, 'failed', error instanceof ModelError ? redact(error.message, key) : '本次需求对话失败，已保存内容仍保留');
+        else store.setState(id, 'failed', error instanceof ModelError ? hide(error.message) : '本次需求对话失败，已保存内容仍保留');
       }
     }).finally(() => jobs.delete(id));
     jobs.set(id, { controller, promise });
@@ -107,11 +118,12 @@ export async function createApp(options: AppOptions) {
 
   app.get('/api/health', async () => ({ status: 'ok', phase: 'P2', mode: 'local' }));
   app.get('/api/projects', async () => store.projects());
-  app.post('/api/projects', async (request, reply) => reply.code(201).send(store.createProject(redact(CreateProjectSchema.parse(request.body).name, key))));
+  app.post('/api/projects', async (request, reply) => reply.code(201).send(store.createProject(hide(CreateProjectSchema.parse(request.body).name))));
   app.get('/api/projects/:id', async request => store.detail(paramsId(request.params, 'id')));
   app.post('/api/projects/:id/messages', async (request, reply) => {
+    settingsReady();
     const input = SubmitMessageSchema.parse(request.body);
-    const run = store.submit(paramsId(request.params, 'id'), redact(input.content, key), input.baseRevision);
+    const run = store.submit(paramsId(request.params, 'id'), hide(input.content), input.baseRevision);
     enqueue(run.id);
     return reply.code(202).send({ runId: run.id, revision: run.revision });
   });
@@ -127,6 +139,7 @@ export async function createApp(options: AppOptions) {
     return store.run(id);
   });
   app.post('/api/runs/:id/resume', async request => {
+    settingsReady();
     const id = paramsId(request.params, 'id'), run = store.run(id);
     if (run.kind === 'research') return research.resume(id);
     if (run.status !== 'blocked') throw new AppError(409, 'not_resumable', '此运行不处于可恢复状态');
@@ -148,7 +161,7 @@ export async function createApp(options: AppOptions) {
     const send = (event: RunEvent) => {
       if (event.id <= cursor || reply.raw.destroyed) return;
       cursor = event.id;
-      reply.raw.write(`id: ${event.id}\nevent: update\ndata: ${JSON.stringify(event)}\n\n`);
+      reply.raw.write(`id: ${event.id}\nevent: update\ndata: ${safeJson(event)}\n\n`);
     };
     // No await between subscribing and replaying: persisted events cannot fall into a gap.
     store.events.on(id, send);
@@ -160,28 +173,42 @@ export async function createApp(options: AppOptions) {
     request.raw.on('close', () => { clearInterval(heartbeat); store.events.off(id, send); streams.delete(reply.raw); });
   });
 
-  app.get('/api/settings', async () => ({ settings: store.settings(), keyConfigured: !!key }));
+  app.get('/api/settings', async () => ({ settings: store.settings(), keyConfigured: !!key() }));
   app.put('/api/settings', async request => {
+    settingsReady();
     if (jobs.size || probingModel || research.busy) throw new AppError(409, 'settings_busy', '运行或连接测试进行中，请结束后再修改设置');
-    const settings = SettingsSchema.parse(request.body);
-    if (key && JSON.stringify(settings).includes(key)) throw new AppError(400, 'secret_in_settings', '密钥只能通过服务端环境变量配置');
-    store.saveSettings(settings); modelCheck = undefined; edaCheck = undefined;
-    return { settings, keyConfigured: !!key };
+    const input = SettingsUpdateSchema.parse(request.body);
+    const { apiKey, clearApiKey, ...settings } = input;
+    const publicJson = JSON.stringify(settings);
+    if (safeJson(settings) !== publicJson || (apiKey && Object.values(settings).some(value => value.includes(apiKey)))) throw new AppError(400, 'secret_in_settings', '请将密钥填入独立的 API Key 栏');
+    savingSettings = true;
+    try {
+      if (clearApiKey || apiKey) await credentials.save(settings, clearApiKey ? null : apiKey!);
+      store.saveSettings(settings); modelCheck = undefined; edaCheck = undefined;
+      return { settings, keyConfigured: !!key() };
+    } finally { savingSettings = false; }
+  });
+  app.post('/api/model/models', async request => {
+    const input = ModelListRequestSchema.parse(request.body);
+    const apiKey = input.clearApiKey ? '' : input.apiKey || credentials.get(input);
+    if (!apiKey) throw new AppError(409, 'model_unconfigured', '请先填写当前地址的 API Key');
+    return listModels({ settings: input, apiKey, timeoutMs: options.modelTimeoutMs });
   });
   app.get('/api/capabilities', async () => ({ mode: 'local', phase: 'P2', model: modelCapability(), eda: await edaCapability() }));
   app.get('/api/eda/capabilities', async () => edaCapability());
   app.post('/api/eda/check', async () => edaCapability(true));
   app.post('/api/model/check', async () => {
+    settingsReady();
     const settings = store.settings();
-    if (!key || !settings.modelName) throw new AppError(409, 'model_unconfigured', modelCapability().reason);
+    if (!key() || !settings.modelName) throw new AppError(409, 'model_unconfigured', modelCapability().reason);
     if (probingModel) throw new AppError(409, 'probe_active', '模型连接测试已在进行中');
     probingModel = true;
     const result: ModelCapability = { ...modelCapability(), checkedAt: new Date().toISOString() };
     try {
-      await probeModel({ settings, apiKey: key, timeoutMs: options.modelTimeoutMs });
+      await probeModel({ settings, apiKey: key(), timeoutMs: options.modelTimeoutMs });
       result.status = 'verified'; result.reason = '已验证一次真实工具调用及工具结果回传；仅代表模型接口可用';
     } catch (error) {
-      result.status = 'failed'; result.reason = error instanceof ModelError ? redact(error.message, key) : '模型工具调用验证失败';
+      result.status = 'failed'; result.reason = error instanceof ModelError ? hide(error.message) : '模型工具调用验证失败';
     } finally { probingModel = false; }
     modelCheck = { settings: JSON.stringify(settings), result };
     return result;
@@ -193,7 +220,7 @@ export async function createApp(options: AppOptions) {
   app.post('/api/projects/:id/exports', async (request, reply) => {
     const id = paramsId(request.params, 'id');
     const detail = store.detail(id), artifactId = randomUUID();
-    const payload = JSON.stringify({ format: 'harderagent-project-v1', exportedAt: new Date().toISOString(), phase: 'P2', integration: { eda: store.schematic(id) ? 'svg_read_only' : 'unverified', research: 'proposal_only', checks: 'not_executed' }, ...detail, research: research.state(id), schematic: schematics.state(id) }, null, 2);
+    const payload = safeJson({ format: 'harderagent-project-v1', exportedAt: new Date().toISOString(), phase: 'P2', integration: { eda: store.schematic(id) ? 'svg_read_only' : 'unverified', research: 'proposal_only', checks: 'not_executed' }, ...detail, research: research.state(id), schematic: schematics.state(id) }, 2);
     const directory = resolve(options.dataDir, 'artifacts');
     await mkdir(directory, { recursive: true });
     const file = `${artifactId}.json`;
@@ -229,8 +256,9 @@ export async function createApp(options: AppOptions) {
     return reply.type('image/svg+xml').send(query.view === 'clean-v1' ? svgWithoutGrid(svg.toString('utf8')) : svg);
   });
   app.post('/api/projects/:id/research', async (request, reply) => {
+    settingsReady();
     const input = StartResearchSchema.parse(request.body);
-    const plan = input.plan ? StartResearchSchema.shape.plan.parse(JSON.parse(redact(JSON.stringify(input.plan), key))) : undefined;
+    const plan = input.plan ? StartResearchSchema.shape.plan.parse(JSON.parse(safeJson(input.plan))) : undefined;
     return reply.code(202).send(research.start(paramsId(request.params, 'id'), input.baseRevision, plan));
   });
   app.get('/api/projects/:id/parts', async request => { const id = paramsId(request.params, 'id'); store.project(id); return z.array(CandidateSchema).parse(store.catalog(id)); });
@@ -238,7 +266,7 @@ export async function createApp(options: AppOptions) {
   app.post('/api/projects/:id/selection', async request => research.select(paramsId(request.params, 'id'), SelectCandidateSchema.parse(request.body)));
   app.post('/api/projects/:id/decisions', async request => {
     const input = ConfirmSelectionSchema.parse(request.body);
-    return research.confirm(paramsId(request.params, 'id'), ConfirmSelectionSchema.parse(JSON.parse(redact(JSON.stringify(input), key))));
+    return research.confirm(paramsId(request.params, 'id'), ConfirmSelectionSchema.parse(JSON.parse(safeJson(input))));
   });
 
   if (options.webRoot) {

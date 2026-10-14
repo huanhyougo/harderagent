@@ -1,0 +1,73 @@
+import { useEffect, useState } from 'react';
+import { z } from 'zod';
+import { SettingsSchema, ModelCapabilitySchema, ModelListSchema, EdaCapabilitySchema, type Settings, type Capabilities } from '@harderagent/contracts';
+import { PlugZap, ShieldCheck, LoaderCircle, CircuitBoard, AlertCircle, Search } from 'lucide-react';
+import { api } from './api';
+
+const PublicSettings = z.object({ settings: SettingsSchema, keyConfigured: z.boolean() });
+function profile(settings: Settings) {
+  try { const url = new URL(settings.modelBaseUrl); if (url.pathname === '/') url.pathname = '/v1'; return `${settings.modelProtocol}:${url.href.replace(/\/+$/, '')}`; }
+  catch { return ''; }
+}
+export function SettingsBody({ capabilities, refresh, onError, onClose }: { capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void; onClose: () => void }) {
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [saved, setSaved] = useState<Settings | null>(null);
+  const [keyConfigured, setKeyConfigured] = useState(false);
+  const [apiKey, setApiKey] = useState('');
+  const [clearApiKey, setClearApiKey] = useState(false);
+  const [models, setModels] = useState<z.infer<typeof ModelListSchema>['models']>([]);
+  const [busy, setBusy] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => { let active = true; api('/settings', PublicSettings).then(r => { if (active) { setSettings(r.settings); setSaved(r.settings); setKeyConfigured(r.keyConfigured); } }).catch(e => { if (active) onError(e.message); }); return () => { active = false; }; }, []);
+  const sameProfile = !!settings && !!saved && profile(settings) === profile(saved);
+  const hasSavedKey = sameProfile && keyConfigured;
+  const verified = settings && saved && JSON.stringify(settings) === JSON.stringify(saved) && !apiKey && !clearApiKey && capabilities?.model.status === 'verified';
+  function changeConnection(patch: Partial<Settings>) {
+    if (!settings) return;
+    setSettings({ ...settings, ...patch, modelName: '' }); setModels([]); setApiKey(''); setClearApiKey(false); setNotice('');
+  }
+  async function perform(kind: 'save' | 'model' | 'models' | 'eda') {
+    if (!settings || busy) return;
+    setBusy(kind); setNotice('');
+    try {
+      const credentials = { ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}), ...(clearApiKey ? { clearApiKey: true } : {}) };
+      if (kind === 'models') {
+        const result = await api('/model/models', ModelListSchema, 'POST', { modelProtocol: settings.modelProtocol, modelBaseUrl: settings.modelBaseUrl, ...credentials });
+        setModels(result.models);
+        if (result.models.length && !settings.modelName) setSettings({ ...settings, modelName: result.models[0].id });
+        setNotice(result.models.length ? `已获取 ${result.models.length} 个模型${result.truncated ? '（列表已截断）' : ''}，请选择后保存。` : '接口返回空列表，可手动填写模型名称。');
+        return;
+      }
+      const result = await api('/settings', PublicSettings, 'PUT', { ...settings, ...credentials });
+      setSettings(result.settings); setSaved(result.settings); setKeyConfigured(result.keyConfigured); setApiKey(''); setClearApiKey(false);
+      if (kind === 'model') { const result = await api('/model/check', ModelCapabilitySchema, 'POST'); setNotice(result.reason); }
+      else if (kind === 'eda') { const result = await api('/eda/check', EdaCapabilitySchema, 'POST'); setNotice(result.reason); }
+      else setNotice('设置已保存到本机。');
+    } catch (e) { setNotice((e as Error).message); }
+    finally { if (kind !== 'models') await refresh().catch(e => onError(e.message)); setBusy(''); }
+  }
+  return <><div className="settings-body">{settings ? <>
+    <div className="settings-section-label"><PlugZap size={17} /><h3>模型服务</h3><span className={`muted-tag ${verified ? 'success' : ''}`}>{verified ? '工具调用已验证' : '待连接验证'}</span></div>
+    <label className="field">API 协议<select value={settings.modelProtocol} disabled={!!busy} onChange={e => {
+      const protocol = e.target.value as Settings['modelProtocol'];
+      const official = ['https://api.openai.com/v1', 'https://api.anthropic.com/v1'].includes(settings.modelBaseUrl);
+      changeConnection({ modelProtocol: protocol, ...(official ? { modelBaseUrl: protocol === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1' } : {}) });
+    }}><option value="openai">OpenAI 兼容 · Chat Completions</option><option value="anthropic">Anthropic（A 社）· Messages</option></select></label>
+    <label className="field">API Base URL<input type="url" value={settings.modelBaseUrl} disabled={!!busy} onChange={e => changeConnection({ modelBaseUrl: e.target.value })} placeholder={settings.modelProtocol === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.example.com/v1'} /></label>
+    <p className="field-help">填写服务商提供的 API 地址；根地址会补上 /v1，自定义路径按原样使用。</p>
+    <label className="field">API Key<input type="password" value={apiKey} disabled={!!busy || clearApiKey} onChange={e => setApiKey(e.target.value)} placeholder={hasSavedKey ? '留空保留此地址已保存的密钥' : '粘贴此服务的 API Key'} autoComplete="new-password" spellCheck={false} maxLength={4000} /></label>
+    <div className="credential-note"><ShieldCheck size={17} /><div><strong>{clearApiKey ? '保存后清除此地址的密钥' : hasSavedKey ? '服务端密钥已配置' : '服务端密钥尚未配置'}</strong><p>密钥加密保存在本机服务端，保存后输入框清空；切换协议或地址需使用对应密钥。</p></div></div>
+    {hasSavedKey && <label className="settings-checkbox"><input type="checkbox" checked={clearApiKey} disabled={!!busy} onChange={e => { setClearApiKey(e.target.checked); setApiKey(''); }} />清除当前地址已保存的密钥</label>}
+    <div className="model-picker"><button className="button" onClick={() => perform('models')} disabled={!!busy || clearApiKey}>{busy === 'models' ? <LoaderCircle size={16} className="spin" /> : <Search size={16} />}获取模型列表</button><span>可使用当前输入，获取后再保存</span></div>
+    {models.length > 0 && <label className="field">选择模型<select value={models.some(m => m.id === settings.modelName) ? settings.modelName : ''} disabled={!!busy} onChange={e => setSettings({ ...settings, modelName: e.target.value })}><option value="">请选择或手动填写</option>{models.map(m => <option key={m.id} value={m.id}>{m.name === m.id ? m.id : `${m.name} · ${m.id}`}</option>)}</select></label>}
+    <label className="field">模型名称<input value={settings.modelName} disabled={!!busy} onChange={e => setSettings({ ...settings, modelName: e.target.value })} placeholder="从列表选择，或填写服务提供的准确模型 ID" maxLength={200} /></label>
+    <button className="button" onClick={() => perform('model')} disabled={!!busy}>{busy === 'model' ? <LoaderCircle size={16} className="spin" /> : <PlugZap size={16} />}测试模型与工具调用</button>
+    <div className="settings-section-label eda-label"><CircuitBoard size={17} /><h3>嘉立创专业版</h3><span className="muted-tag">CLI 未验证</span></div>
+    <label className="field">客户端路径<input value={settings.cliPath} disabled={!!busy} onChange={e => setSettings({ ...settings, cliPath: e.target.value })} /></label>
+    <div className="eda-note"><AlertCircle size={16} /><p>{capabilities?.eda.reason ?? '需要 4.1.60 及以上版本。版本满足后，仍需完成实际 CLI 验证。'}</p></div>
+    <button className="button" onClick={() => perform('eda')} disabled={!!busy}>{busy === 'eda' ? <LoaderCircle size={16} className="spin" /> : <Search size={16} />}检查客户端版本</button>
+    {notice && <div className="settings-notice" role="status">{notice}</div>}
+  </> : <div className="loading-state"><LoaderCircle className="spin" />正在读取配置…</div>}</div>
+    <div className="dialog-actions"><button className="button" onClick={onClose}>关闭</button><button className="button primary" onClick={() => perform('save')} disabled={!!busy || !settings}>{busy === 'save' && <LoaderCircle size={16} className="spin" />}保存设置</button></div>
+  </>;
+}

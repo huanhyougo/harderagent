@@ -97,7 +97,7 @@ def run_checks(base_url):
         settings.get_by_role("button", name="保存设置", exact=True).click()
         expect(settings.get_by_role("status")).to_contain_text("设置已保存")
         settings.get_by_role("button", name="测试模型与工具调用", exact=True).click()
-        expect(settings.get_by_role("status")).to_contain_text("OPENAI_API_KEY")
+        expect(settings.get_by_role("status")).to_contain_text("API Key")
         settings.get_by_role("button", name="关闭", exact=True).click()
         print("PASS: settings persist and absent credentials cannot claim a connection")
 
@@ -126,7 +126,7 @@ def main():
         port = sock.getsockname()[1]
     with tempfile.TemporaryDirectory(prefix="harderagent-browser-") as directory:
         env = os.environ.copy()
-        env.update({"PORT": str(port), "DATA_DIR": directory, "OPENAI_API_KEY": "", "OPENAI_MODEL": "", "OPENAI_BASE_URL": "https://api.openai.com/v1"})
+        env.update({"PORT": str(port), "DATA_DIR": directory, "MODEL_PROTOCOL": "openai", "OPENAI_API_KEY": "", "OPENAI_MODEL": "", "OPENAI_BASE_URL": "https://api.openai.com/v1"})
         # Existing root .env cannot replace these explicit test environment values.
         with open(Path(directory) / "server.log", "w", encoding="utf-8") as log:
             process = subprocess.Popen(["node", "apps/server/dist/index.js"], cwd=ROOT, env=env, stdout=log, stderr=log,

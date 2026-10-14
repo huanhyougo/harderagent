@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import type { ProjectDetail, Settings } from '@harderagent/contracts';
+import { ModelListSchema, type ProjectDetail, type Settings } from '@harderagent/contracts';
 
 export class ModelError extends Error {
   constructor(public code: string, message: string) { super(message); }
@@ -13,24 +13,117 @@ const Response = z.object({ choices: z.array(z.object({ message: z.object({ cont
 export type ChatMessage = { role: string; content: string | null; tool_calls?: z.infer<typeof ToolCall>[]; tool_call_id?: string };
 export type ModelOptions = { settings: Settings; apiKey: string; signal?: AbortSignal; timeoutMs?: number };
 
-export async function completion(options: ModelOptions, messages: ChatMessage[], tools: unknown[], toolChoice: unknown = 'auto') {
-  let response: globalThis.Response;
+export function modelBaseUrl(base: string): string {
+  const url = new URL(base);
+  if (url.pathname === '/' || !url.pathname) url.pathname = '/v1';
+  return url.href.replace(/\/+$/, '');
+}
+type Connection = Pick<Settings, 'modelProtocol' | 'modelBaseUrl'>;
+export function modelProfile(settings: Connection): string { return `${settings.modelProtocol}:${modelBaseUrl(settings.modelBaseUrl)}`; }
+function headers(settings: Connection, apiKey: string): Record<string, string> {
+  return settings.modelProtocol === 'anthropic'
+    ? { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+    : { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` };
+}
+async function requestJson(settings: Connection, apiKey: string, path: string, init: RequestInit, timeoutMs = 45000, signal?: AbortSignal): Promise<unknown> {
   try {
-    response = await fetch(`${options.settings.modelBaseUrl.replace(/\/+$/, '')}/chat/completions`, {
-      method: 'POST', redirect: 'error',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${options.apiKey}` },
-      body: JSON.stringify({ model: options.settings.modelName, messages, tools, tool_choice: toolChoice, stream: false }),
-      signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs ?? 45000), ...(options.signal ? [options.signal] : [])]),
+    const response = await fetch(`${modelBaseUrl(settings.modelBaseUrl)}${path}`, {
+      ...init, redirect: 'error', headers: headers(settings, apiKey),
+      signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])]),
     });
-  } catch {
-    if (options.signal?.aborted) throw new ModelError('cancelled', '运行已取消');
+    if (!response.ok) { await response.body?.cancel(); throw new ModelError('model_http_error', `模型服务返回 HTTP ${response.status}，请检查协议、模型名称与 API Key`); }
+    // Read with a byte budget rather than buffering an unbounded upstream response.
+    const reader = response.body?.getReader();
+    if (!reader) throw new ModelError('model_invalid_response', '模型返回空响应');
+    const chunks: Uint8Array[] = []; let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 1_000_000) { await reader.cancel(); throw new ModelError('model_invalid_response', '模型返回内容超出限制'); }
+      chunks.push(value);
+    }
+    try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+    catch { throw new ModelError('model_invalid_response', '模型响应不是有效 JSON'); }
+  } catch (error) {
+    if (error instanceof ModelError) throw error;
+    if (signal?.aborted) throw new ModelError('cancelled', '运行已取消');
     throw new ModelError('model_unreachable', '模型请求超时或连接失败，请检查服务地址与网络');
   }
-  if (!response.ok) throw new ModelError('model_http_error', `模型服务返回 HTTP ${response.status}，请检查模型名称与服务端凭据`);
-  const raw = await response.text();
-  if (raw.length > 1_000_000) throw new ModelError('model_invalid_response', '模型返回内容超出限制');
-  try { return Response.parse(JSON.parse(raw)).choices[0].message; }
-  catch { throw new ModelError('model_invalid_response', '模型响应不符合 Chat Completions 契约'); }
+}
+function anthropicBody(options: ModelOptions, messages: ChatMessage[], tools: unknown[], choice: unknown) {
+  const converted: { role: 'assistant' | 'user'; content: Record<string, unknown>[] }[] = [];
+  for (const message of messages.filter(m => m.role !== 'system')) {
+    const role = message.role === 'assistant' ? 'assistant' : 'user';
+    const content: Record<string, unknown>[] = [];
+    if (message.role === 'tool') content.push({ type: 'tool_result', tool_use_id: message.tool_call_id, content: message.content ?? '' });
+    else {
+      if (message.content) content.push({ type: 'text', text: message.content });
+      for (const call of message.tool_calls ?? []) {
+        let input: unknown;
+        try { input = JSON.parse(call.function.arguments); }
+        catch { throw new ModelError('tools_invalid', '模型工具调用参数不是有效 JSON'); }
+        content.push({ type: 'tool_use', id: call.id, name: call.function.name, input });
+      }
+    }
+    if (!content.length) continue;
+    if (converted.at(-1)?.role === role) converted.at(-1)!.content.push(...content);
+    else converted.push({ role, content });
+  }
+  const definitions = z.array(z.object({ function: z.object({ name: z.string(), description: z.string().optional(), parameters: z.unknown() }) })).parse(tools);
+  const forced = z.object({ type: z.literal('function'), function: z.object({ name: z.string() }) }).safeParse(choice);
+  return {
+    model: options.settings.modelName, max_tokens: 4096, stream: false,
+    system: messages.filter(m => m.role === 'system').map(m => m.content ?? '').join('\n\n'), messages: converted,
+    ...(definitions.length ? { tools: definitions.map(t => ({ name: t.function.name, description: t.function.description, input_schema: t.function.parameters })),
+      tool_choice: forced.success ? { type: 'tool', name: forced.data.function.name } : { type: choice === 'none' ? 'none' : choice === 'required' ? 'any' : 'auto' } } : {}),
+  };
+}
+const AnthropicResponse = z.object({ content: z.array(z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({ type: z.literal('tool_use'), id: z.string().min(1).max(200), name: z.string(), input: z.record(z.string(), z.unknown()) }),
+])).max(32), stop_reason: z.string().nullable().optional() });
+export async function completion(options: ModelOptions, messages: ChatMessage[], tools: unknown[], toolChoice: unknown = 'auto') {
+  const anthropic = options.settings.modelProtocol === 'anthropic';
+  const body = anthropic ? anthropicBody(options, messages, tools, toolChoice) : { model: options.settings.modelName, messages, tools, tool_choice: toolChoice, stream: false };
+  const raw = await requestJson(options.settings, options.apiKey, anthropic ? '/messages' : '/chat/completions', { method: 'POST', body: JSON.stringify(body) }, options.timeoutMs, options.signal);
+  try {
+    if (!anthropic) return Response.parse(raw).choices[0].message;
+    const response = AnthropicResponse.parse(raw);
+    if (response.stop_reason === 'max_tokens') throw new ModelError('model_truncated', '模型回复达到输出限制，请缩小任务范围');
+    return Response.parse({ choices: [{ message: {
+      content: response.content.filter(b => b.type === 'text').map(b => b.text).join('\n') || null,
+      tool_calls: response.content.filter(b => b.type === 'tool_use').map(b => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input) } })),
+    } }] }).choices[0].message;
+  } catch (error) {
+    if (error instanceof ModelError) throw error;
+    throw new ModelError('model_invalid_response', `模型响应不符合 ${anthropic ? 'Anthropic Messages' : 'Chat Completions'} 契约`);
+  }
+}
+
+export async function listModels(options: { settings: Connection; apiKey: string; timeoutMs?: number }) {
+  const models: { id: string; name: string }[] = []; let cursor = ''; let truncated = false;
+  const deadline = Date.now() + (options.timeoutMs ?? 15000);
+  try {
+    for (let page = 0; page < 10; page++) {
+      const anthropic = options.settings.modelProtocol === 'anthropic';
+      const path = anthropic ? `/models?limit=100${cursor ? `&after_id=${encodeURIComponent(cursor)}` : ''}` : '/models';
+      const raw = await requestJson(options.settings, options.apiKey, path, { method: 'GET' }, Math.max(1, deadline - Date.now()));
+      const response = z.object({ data: z.array(z.object({ id: z.string(), display_name: z.string().optional() })).max(10000), has_more: z.boolean().optional(), last_id: z.string().nullable().optional() }).parse(raw);
+      for (const model of response.data) {
+        const row = ModelListSchema.shape.models.element.safeParse({ id: redact(model.id, options.apiKey), name: redact(model.display_name ?? model.id, options.apiKey) });
+        if (row.success && !models.some(m => m.id === row.data.id)) models.push(row.data);
+        if (models.length === 2000) { truncated = true; break; }
+      }
+      if (truncated || !anthropic || !response.has_more) break;
+      if (!response.last_id || response.last_id === cursor) throw new ModelError('models_invalid', '模型列表分页响应无效，可手动填写模型名称');
+      cursor = response.last_id; truncated = page === 9;
+    }
+    return ModelListSchema.parse({ models, truncated });
+  } catch (error) {
+    if (error instanceof ModelError) throw error;
+    throw new ModelError('models_invalid', '服务未返回有效模型列表，可手动填写模型名称');
+  }
 }
 
 export async function probeModel(options: ModelOptions): Promise<void> {

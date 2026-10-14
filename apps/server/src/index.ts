@@ -1,14 +1,17 @@
 import 'dotenv/config';
 import { resolve } from 'node:path';
 import { createApp } from './app.js';
+import { ModelProtocolSchema } from '@harderagent/contracts';
 
 const port = Number(process.env.PORT ?? 3001);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');
+const modelProtocol = ModelProtocolSchema.parse(process.env.MODEL_PROTOCOL ?? 'openai');
 const { app } = await createApp({
-  dataDir: resolve(process.env.DATA_DIR ?? './data'), apiKey: process.env.OPENAI_API_KEY,
+  dataDir: resolve(process.env.DATA_DIR ?? './data'), apiKey: modelProtocol === 'anthropic' ? process.env.ANTHROPIC_API_KEY : process.env.OPENAI_API_KEY,
   settings: {
-    modelBaseUrl: process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
-    modelName: process.env.OPENAI_MODEL ?? '', cliPath: process.env.LCEDA_PATH ?? 'D:/Program Files/lceda-pro/lceda-pro.exe',
+    modelProtocol,
+    modelBaseUrl: modelProtocol === 'anthropic' ? process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com/v1' : process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1',
+    modelName: (modelProtocol === 'anthropic' ? process.env.ANTHROPIC_MODEL : process.env.OPENAI_MODEL) ?? '', cliPath: process.env.LCEDA_PATH ?? 'D:/Program Files/lceda-pro/lceda-pro.exe',
   },
   webRoot: resolve('apps/web/dist'),
 });

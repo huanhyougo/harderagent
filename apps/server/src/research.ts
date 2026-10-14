@@ -16,8 +16,10 @@ export class ResearchEngine {
   private running = 0;
   private waiting: (() => void)[] = [];
   private closing = false;
+  private hide(value: string) { return this.options.hide?.(value) ?? redact(value, this.options.apiKey); }
+  private safe(value: unknown) { return JSON.parse(JSON.stringify(value, (_name, field) => typeof field === 'string' ? this.hide(field) : field)); }
   constructor(private store: Store, private options: {
-    apiKey: string; parts: PartsProvider; timeoutMs?: number; source?: 'live' | 'test';
+    apiKey: string; hide?: (value: string) => string; parts: PartsProvider; timeoutMs?: number; source?: 'live' | 'test';
     readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>;
   }) {
     for (const project of store.projects()) {
@@ -113,7 +115,7 @@ export class ResearchEngine {
           for (const task of state.tasks) if (['queued', 'running'].includes(task.status)) { task.status = controller.signal.aborted ? this.closing ? 'blocked' : 'cancelled' : 'failed'; task.reason = '研究未完成，已有成果保留'; }
           this.store.saveResearch(state);
         }
-        const reason = error instanceof AppError || error instanceof ModelError ? redact(error.message, this.options.apiKey) : '研究中断，请检查模型与资料来源';
+        const reason = error instanceof AppError || error instanceof ModelError ? this.hide(error.message) : '研究中断，请检查模型与资料来源';
         this.store.setState(runId, controller.signal.aborted ? this.closing ? 'blocked' : 'cancelled' : 'failed', reason, this.closing);
       }
     }).finally(() => this.jobs.delete(original.runId));
@@ -145,7 +147,7 @@ export class ResearchEngine {
       });
       state = this.current(projectId, batchId); task = state.tasks.find(t => t.id === taskId)!;
       if (signal.aborted) throw new Error('已停止');
-      task.proposal = { ...JSON.parse(redact(JSON.stringify(input), this.options.apiKey)), id: randomUUID(), createdAt: time(), selectedId: null, confirmed: false, conflicts: [] };
+      task.proposal = { ...this.safe(input), id: randomUUID(), createdAt: time(), selectedId: null, confirmed: false, conflicts: [] };
       revalidateSelection(state);
       task.status = 'completed'; task.reason = input.candidateIds.length ? null : '模块已提交部分成果，尚无可用候选器件'; task.updatedAt = time();
       this.store.saveResearch(state);
@@ -155,7 +157,7 @@ export class ResearchEngine {
       if (state.batchId !== batchId || state.stale) return;
       task = state.tasks.find(t => t.id === taskId)!;
       task.status = signal.aborted ? this.closing ? 'blocked' : 'cancelled' : 'failed';
-      task.reason = error instanceof ModelError || error instanceof AppError ? redact(error.message, this.options.apiKey) : '模块研究失败；其他模块成果继续保留'; task.updatedAt = time();
+      task.reason = error instanceof ModelError || error instanceof AppError ? this.hide(error.message) : '模块研究失败；其他模块成果继续保留'; task.updatedAt = time();
       this.store.saveResearch(state); this.store.addEvent(state.runId, 'notice', { taskId, status: task.status, reason: task.reason });
     }
   }
@@ -167,7 +169,7 @@ export class ResearchEngine {
   async search(projectId: string, query: string): Promise<Candidate[]> {
     this.store.project(projectId);
     const rows = await this.options.parts.search(query);
-    const candidates = rows.map(c => CandidateSchema.parse(JSON.parse(redact(JSON.stringify(c), this.options.apiKey))));
+    const candidates = rows.map(c => CandidateSchema.parse(this.safe(c)));
     for (const c of candidates) this.store.saveCatalog(projectId, c.id, c);
     return candidates;
   }
@@ -193,7 +195,7 @@ export class ResearchEngine {
     if (name === 'datasheets_read') {
       const { url } = z.object({ url: z.string().url() }).strict().parse(raw);
       const evidence = await (this.options.readSource ?? readPublicSource)(url, signal);
-      const safe = JSON.parse(redact(JSON.stringify(evidence), this.options.apiKey));
+      const safe = this.safe(evidence);
       const s = this.current(projectId, batchId); s.evidence.push(safe); this.store.saveResearch(s);
       evidenceIds.add(safe.id);
       return safe;

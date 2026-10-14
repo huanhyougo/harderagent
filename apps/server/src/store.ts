@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import {
-  ProjectSchema, MessageSchema, RunSchema, RunEventSchema, ArtifactSchema, SettingsSchema,
+  ProjectSchema, MessageSchema, RunSchema, RunEventSchema, ArtifactSchema, SettingsSchema, looksLikeApiKey,
   type Project, type ProjectDetail, type Run, type RunEvent, type Settings, type Artifact,
   ResearchStateSchema, type ResearchState,
   SchematicSnapshotSchema, type SchematicSnapshot,
@@ -61,6 +61,9 @@ export class Store {
       PRAGMA user_version = 1;
     `);
     this.db.prepare('INSERT OR IGNORE INTO settings(id, value) VALUES (1, ?)').run(JSON.stringify(defaults));
+    const legacy = JSON.parse(String(this.db.prepare('SELECT value FROM settings WHERE id=1').get()!.value));
+    if (typeof legacy.modelName === 'string' && looksLikeApiKey(legacy.modelName)) legacy.modelName = '';
+    this.saveSettings(SettingsSchema.parse(legacy));
     this.events.setMaxListeners(100);
   }
   private transaction<T>(fn: () => T): T {

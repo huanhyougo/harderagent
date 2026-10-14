@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { z } from 'zod';
 import {
-  ProjectSchema, ProjectDetailSchema, CapabilitiesSchema, SettingsSchema, ModelCapabilitySchema, EdaCapabilitySchema,
+  ProjectSchema, ProjectDetailSchema, CapabilitiesSchema,
   RunSchema, RunEventSchema, ArtifactSchema, stages, statusLabels,
-  type Project, type ProjectDetail, type Capabilities, type Settings, type Run,
+  type Project, type ProjectDetail, type Capabilities, type Run,
   ResearchStateSchema, type ResearchState,
 } from '@harderagent/contracts';
 import {
@@ -15,6 +15,7 @@ import {
 import { api, readLocal, writeLocal } from './api';
 import { ResearchWorkspace, ResearchActivity } from './ResearchWorkspace';
 import { SchematicWorkspace } from './SchematicWorkspace';
+import { SettingsBody } from './SettingsDialog';
 
 type Tab = 'plan' | 'parts' | 'footprints' | 'schematic' | 'issues' | 'files';
 const tabs: { id: Tab; label: string; icon: typeof Cpu }[] = [
@@ -234,22 +235,5 @@ export function App() {
 }
 
 function SettingsDialog({ onClose, capabilities, refresh, onError }: { onClose: () => void; capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void }) {
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [keyConfigured, setKeyConfigured] = useState(false);
-  const [busy, setBusy] = useState('');
-  const [notice, setNotice] = useState('');
-  useEffect(() => { api('/settings', z.object({ settings: SettingsSchema, keyConfigured: z.boolean() })).then(r => { setSettings(r.settings); setKeyConfigured(r.keyConfigured); }).catch(e => onError(e.message)); }, []);
-  async function perform(kind: 'save' | 'model' | 'eda') {
-    if (!settings || busy) return;
-    setBusy(kind); setNotice('');
-    try {
-      await api('/settings', z.object({ settings: SettingsSchema, keyConfigured: z.boolean() }), 'PUT', settings);
-      if (kind === 'model') { const result = await api('/model/check', ModelCapabilitySchema, 'POST'); setNotice(result.reason); }
-      else if (kind === 'eda') { const result = await api('/eda/check', EdaCapabilitySchema, 'POST'); setNotice(result.reason); }
-      else setNotice('设置已保存到本机。');
-      await refresh();
-    } catch (e) { setNotice((e as Error).message); }
-    finally { setBusy(''); }
-  }
-  return <Dialog title="连接与设置" subtitle="连接模型服务，查看嘉立创客户端的实际能力。" onClose={onClose} wide><div className="settings-body">{settings ? <><div className="settings-section-label"><PlugZap size={17} /><h3>OpenAI 兼容模型</h3><span className={`muted-tag ${capabilities?.model.status === 'verified' ? 'success' : ''}`}>{capabilities?.model.status === 'verified' ? '工具调用已验证' : '待连接验证'}</span></div><label className="field">API Base URL<input type="url" value={settings.modelBaseUrl} onChange={e => setSettings({ ...settings, modelBaseUrl: e.target.value })} placeholder="https://api.example.com/v1" /></label><label className="field">模型名称<input value={settings.modelName} onChange={e => setSettings({ ...settings, modelName: e.target.value })} placeholder="兼容服务提供的准确模型名称" maxLength={200} /></label><div className="credential-note"><ShieldCheck size={17} /><div><strong>{keyConfigured ? '服务端密钥已配置' : '服务端密钥尚未配置'}</strong><p>在根目录 .env 设置 OPENAI_API_KEY 后重启服务。密钥只保存在服务端，界面不会读取或显示。</p></div></div><button className="button" onClick={() => perform('model')} disabled={!!busy}>{busy === 'model' ? <LoaderCircle size={16} className="spin" /> : <PlugZap size={16} />}测试模型与工具调用</button><div className="settings-section-label eda-label"><CircuitBoard size={17} /><h3>嘉立创专业版</h3><span className="muted-tag">CLI 未验证</span></div><label className="field">客户端路径<input value={settings.cliPath} onChange={e => setSettings({ ...settings, cliPath: e.target.value })} /></label><div className="eda-note"><AlertCircle size={16} /><p>{capabilities?.eda.reason ?? '需要 4.1.60 及以上版本。版本满足后，仍需完成实际 CLI 验证。'}</p></div><button className="button" onClick={() => perform('eda')} disabled={!!busy}>{busy === 'eda' ? <LoaderCircle size={16} className="spin" /> : <Search size={16} />}检查客户端版本</button>{notice && <div className="settings-notice" role="status">{notice}</div>}</> : <div className="loading-state"><LoaderCircle className="spin" />正在读取配置…</div>}</div><div className="dialog-actions"><button className="button" onClick={onClose}>关闭</button><button className="button primary" onClick={() => perform('save')} disabled={!!busy || !settings}>{busy === 'save' && <LoaderCircle size={16} className="spin" />}保存设置</button></div></Dialog>;
+  return <Dialog title="连接与设置" subtitle="选择 API 协议，填写地址与密钥，获取模型后直接使用。" onClose={onClose} wide><SettingsBody onClose={onClose} capabilities={capabilities} refresh={refresh} onError={onError} /></Dialog>;
 }

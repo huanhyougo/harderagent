@@ -34,11 +34,22 @@ const Endpoint = z.string().trim().max(500).refine(value => {
     return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash;
   } catch { return false; }
 }, '请输入不包含凭据或查询参数的 HTTP(S) API 地址');
-export const SettingsSchema = z.object({
+export const ModelProtocolSchema = z.enum(['openai', 'anthropic']);
+export const looksLikeApiKey = (value: string) => /^sk-[\w-]{12,}$/i.test(value.trim());
+const ModelName = z.string().trim().max(200).refine(v => !looksLikeApiKey(v), '请将 API Key 填入独立的密钥栏');
+export const ModelConnectionSchema = z.object({
+  modelProtocol: ModelProtocolSchema.default('openai'),
   modelBaseUrl: Endpoint,
-  modelName: z.string().trim().max(200),
+});
+export const SettingsSchema = ModelConnectionSchema.extend({
+  modelName: ModelName,
   cliPath: z.string().trim().max(1000).refine(v => !/[\x00-\x1f]/.test(v), '路径含无效字符'),
 }).strict();
+const ApiKey = z.string().trim().max(4000).refine(v => !/[\x00-\x20\x7f]/.test(v), '密钥不能包含空白或控制字符');
+export const SettingsUpdateSchema = SettingsSchema.extend({ apiKey: ApiKey.optional(), clearApiKey: z.boolean().optional() }).strict()
+  .refine(v => !(v.apiKey && v.clearApiKey), '不能同时替换和清除密钥');
+export const ModelListRequestSchema = ModelConnectionSchema.extend({ apiKey: ApiKey.optional(), clearApiKey: z.boolean().optional() }).strict();
+export const ModelListSchema = z.object({ models: z.array(z.object({ id: ModelName.min(1), name: z.string().max(200) })).max(2000), truncated: z.boolean() });
 export const ModelCapabilitySchema = z.object({
   status: z.enum(['unconfigured', 'unverified', 'verified', 'failed']),
   keyConfigured: z.boolean(), baseUrl: z.string(), model: z.string(), reason: z.string(), checkedAt: z.string().nullable(),

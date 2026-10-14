@@ -28,13 +28,17 @@ npm start
 
 ## 配置模型与嘉立创
 
-1. 将根目录 `.env.example` 复制为 `.env`。
-2. 在 `.env` 中设置 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`。
-3. 重启本地服务，再到页面的「连接与设置」中测试模型与工具调用。
+1. 打开「连接与设置」，选择 **OpenAI 兼容** 或 **Anthropic（A 社）** API 协议。
+2. 填写服务商的 API Base URL 和独立的 **API Key**，点击「获取模型列表」并选择模型。列表接口不可用时，直接填写准确的模型 ID。
+3. 点击「测试模型与工具调用」保存配置并验证一次工具调用及结果回传；也可仅点击「保存设置」。配置保存后立即用于聊天和研究，无需重启。
 
-密钥仅由服务端读取。页面可以保存 Base URL、模型名称和客户端路径，不能读取或写入密钥。页面设置保存在 SQLite，优先于 `.env` 中的初始默认值；修改环境中的模型名称/地址后，如果已有设置，请同步修改页面设置。
+密码框只提交本次输入，保存成功后清空，不读取或显示已存密钥，也不写入 localStorage。公开设置保存在 SQLite，密钥独立加密保存在 `data/credentials.enc.json`：Windows 使用当前用户 DPAPI；其他系统使用 AES-GCM 和权限为 0600 的本机密钥文件。凭据按协议和规范化地址绑定；切换到其他地址时不会自动发送原地址密钥，切回已配置地址可复用。密钥栏留空保留，勾选清除并保存会清除此地址凭据。
 
-模型适配使用 OpenAI 兼容的 `POST /chat/completions`，连接测试要求真实返回一次 `capability_echo` 工具调用，并接收工具结果。主 Agent 可调用只读 `read_project` 和受控 `request_research`：研究请求绑定当前修订，对话成功结束后实际启动规划与模块研究，同一对话中的重复请求合并。没有宿主写入或代用户确认工具。每次对话最多 4 轮工具循环，单次模型请求默认超时 45 秒。
+获取模型列表可以使用尚未保存的地址与密钥，不改变设置，也不表示工具调用已经通过。OpenAI 使用 `GET /models`、Bearer 认证和 `POST /chat/completions`；Anthropic 使用 `GET /models`（支持分页）、`x-api-key`、`anthropic-version` 和 `POST /messages`。根地址自动补 `/v1`，自定义路径保留。两种协议均接入主对话、研究规划、模块工具及结果回传。
+
+`.env` 仍可用于初始默认配置：`MODEL_PROTOCOL=openai` 搭配 `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL`；或 `MODEL_PROTOCOL=anthropic` 搭配对应 `ANTHROPIC_*`。环境密钥只作为启动配置地址的备用凭据，页面保存的凭据优先；显式清除后不会被环境备用密钥重新启用。页面设置优先于环境默认地址与模型名。
+
+连接测试要求真实返回一次 `capability_echo` 工具调用，并接收工具结果。主 Agent 可调用只读 `read_project` 和受控 `request_research`：研究请求绑定当前修订，对话成功结束后实际启动规划与模块研究，同一对话中的重复请求合并。没有宿主写入或代用户确认工具。每次对话最多 4 轮工具循环，单次模型请求默认超时 45 秒。
 
 没有密钥或模型名称时，提交的需求仍会保存，需求对话标记为阻塞。配置好后可以恢复当前修订的对话，或取消运行并提交新需求。回复仅用于整理需求，不能作为器件确认或绘图成功的证据。
 
@@ -85,10 +89,12 @@ data/
   workbench.sqlite       # 工程、修订、消息、运行、事件与非密钥设置
   workbench.sqlite-wal   # 运行时可能存在
   workbench.sqlite-shm   # 运行时可能存在
+  credentials.enc.json  # 独立加密的模型凭据
+  credentials.key       # 仅非 Windows 系统使用
   artifacts/             # 已生成的导出文件
 ```
 
-备份时先正常停止服务，再复制完整 `data` 目录。不要只复制正在使用的 SQLite 主文件。恢复备份时同样先停止服务；不要覆盖尚未备份的用户数据。
+备份时先正常停止服务，再复制完整 `data` 目录。不要只复制正在使用的 SQLite 主文件。恢复备份时同样先停止服务；不要覆盖尚未备份的用户数据。Windows 凭据绑定当前系统用户，迁移到其他机器或用户后需重新配置密钥。
 
 ## 验证
 
@@ -98,6 +104,7 @@ npm test
 npm run build
 npm run test:browser
 npm run test:research-browser
+npm run test:model-settings-browser
 ```
 
 浏览器验证要求本机 Python Playwright 与 Chromium。测试使用独立临时数据库：基础验收清空模型凭据，研究验收使用专用入口接入明确标注的模型/库替身；均不创建用户工程、不调用真实模型。截图写入 `docs/evidence/`。后端测试使用真实 SQLite、HTTP 与 SSE，以及明确的模型/宿主测试替身。另见 [真实库查询记录](docs/evidence/P2_REAL_LIBRARY.json) 和 [原厂 PDF 读取记录](docs/evidence/P2_PUBLIC_DATASHEET.json)。

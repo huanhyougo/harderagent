@@ -12,7 +12,8 @@
     "build": "npm run typecheck && npm run build -w @harderagent/web && node scripts/build.mjs",
     "start": "node apps/server/dist/index.js",
     "test:browser": "python tests/browser_smoke.py",
-    "test:research-browser": "python tests/research_browser.py"
+    "test:research-browser": "python tests/research_browser.py",
+    "test:model-settings-browser": "python tests/model_settings_browser.py"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

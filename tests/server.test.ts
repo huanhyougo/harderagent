@@ -12,7 +12,7 @@ import { probeModel, converse } from '@harderagent/agent';
 import { meetsMinimum } from '@harderagent/eda-adapter';
 import type { Settings, ProjectDetail } from '@harderagent/contracts';
 
-const defaults: Settings = { modelBaseUrl: 'https://api.openai.com/v1', modelName: '', cliPath: 'C:/test/client.exe' };
+const defaults: Settings = { modelProtocol: 'openai', modelBaseUrl: 'https://api.openai.com/v1', modelName: '', cliPath: 'C:/test/client.exe' };
 const edaProbe = async (cliPath: string) => ({ cliPath, installed: true, version: '3.2.149', minimumVersion: '4.1.60', status: 'blocked' as const, checkedAt: new Date().toISOString(), reason: '测试替身：旧版本，未运行宿主' });
 async function fixture(t: TestContext, apiKey = '', settings = defaults) {
   const dataDir = await mkdtemp(join(tmpdir(), 'harderagent-test-'));
@@ -53,7 +53,7 @@ test('projects, messages, revisions, runs and exports persist; stale revisions a
   assert.equal(detail.project.requirement, '使用 3.3 V，指定 I²C 接口');
   assert.equal(detail.revisions.length, 2);
   assert.equal(detail.messages.length, 1);
-  assert.match(detail.runs[0].reason, /OPENAI_API_KEY/);
+  assert.match(detail.runs[0].reason, /API Key/);
   assert.equal((await app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { content: '旧修改', baseRevision: 0 } })).statusCode, 409);
   const exported = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/exports`, payload: {} });
   assert.equal(exported.statusCode, 201);
