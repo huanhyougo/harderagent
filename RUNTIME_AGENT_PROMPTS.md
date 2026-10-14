@@ -18,6 +18,8 @@
 
 下文工具名是产品逻辑契约，P2/P3 开发时需注册并校验；它们不是当前会话中已存在的可调用工具。
 
+当前运行实现位于 `packages/agent/src/index.ts` 和 `packages/agent/src/research.ts`：聊天注册 `read_project`、`request_research`，后者只登记当前修订的研究请求，由后端在对话成功后交接规划和独立模块研究；绘图/检查工具尚未注册。规划问题必须指定 `validation` 类型与作用模块，电气问题逐项提问。提案用 `candidateElectrical` 分别绑定候选参数，不能将推荐参数复用于替代器件。确认入口由后端解析电压/电流回答并重新核验全部当前选择，模型没有确认权限。
+
 ## 2. 主 Agent 系统提示词
 
 ```text

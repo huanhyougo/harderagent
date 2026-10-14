@@ -31,6 +31,11 @@ export function ResearchWorkspace({ project, state, view, onRefresh, onSettings,
   const proposal = task?.proposal;
   const shown = proposal ? candidates.filter(c => proposal.candidateIds.includes(c.id)) : catalog;
   const questions = state?.plan?.questions ?? [];
+  const questionHint = (q: (typeof questions)[number]) => {
+    const validation = q.validation;
+    if (!validation || validation.kind === 'text') return '';
+    return ` · ${state?.tasks.find(t => t.module.key === validation.moduleKey)?.module.title}，单位 ${validation.kind === 'demand_ma' ? 'mA' : 'V'}`;
+  };
   const usable = !!state?.tasks.length && selected === state.tasks.length && !state.stale && !busyRun;
   async function start() {
     setPending('research'); setNotice('');
@@ -57,11 +62,11 @@ export function ResearchWorkspace({ project, state, view, onRefresh, onSettings,
   }
   async function confirm(e: FormEvent) {
     e.preventDefault(); if (!state) return;
-    setPending('confirm');
+    setPending('confirm'); onError('');
     try {
       await api(`/projects/${project.id}/decisions`, ResearchStateSchema, 'POST', { batchId: state.batchId, revision: state.revision, choices: state.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId })), answers: questions.map(q => ({ question: q.question, answer: answers[q.question] ?? '' })) });
       setConfirming(false); await onRefresh();
-    } catch (e) { onError((e as Error).message); }
+    } catch (e) { onError((e as Error).message); await onRefresh(); }
     finally { setPending(''); }
   }
   return <div className="research-workspace">
@@ -71,7 +76,7 @@ export function ResearchWorkspace({ project, state, view, onRefresh, onSettings,
     <div className="research-actions"><button className="button primary small" disabled={!!pending || busyRun || !project.requirement.trim()} onClick={start}>{pending === 'research' ? <LoaderCircle size={14} className="spin" /> : <GitBranch size={14} />}{state ? '重新分发模块研究' : '开始模块研究'}</button><button className="button small" disabled={!usable || !!pending} onClick={() => setConfirming(v => !v)}><Check size={14} />集中确认选型</button><button className="button subtle small" onClick={onSettings}>模型设置<ArrowUpRight size={12} /></button></div>
     {state?.source === 'test' && <div className="fixture-banner">自动化测试替身数据 · 用于验证交互，未执行真实模型研究</div>}
     {state?.stale && <div className="research-warning"><AlertCircle size={15} />需求修订已更新，旧选型和确认失效，请重新分发。</div>}
-    {confirming && <form className="selection-confirm" onSubmit={confirm}><h3>确认当前修订的关键选择</h3><p>确认的是选型意图；缺少资料、封装映射和宿主核验时，仍不能进入可绘图状态。</p>{state?.tasks.map(t => <div className="confirm-choice" key={t.id}><span>{t.module.title}</span><strong>{candidates.find(c => c.id === t.proposal?.selectedId)?.mpn}</strong></div>)}{questions.map(q => <label className="field" key={q.question}>{q.question}<span className="question-advice">建议：{q.recommendation} · 依据：{q.basis}</span><input required value={answers[q.question] ?? ''} onChange={e => setAnswers({ ...answers, [q.question]: e.target.value })} placeholder="填写你确定的指标或选择" /></label>)}<button className="button primary small" disabled={!!pending} type="submit">确认本修订的选型与答案</button></form>}
+    {confirming && <form className="selection-confirm" onSubmit={confirm}><h3>确认当前修订的关键选择</h3><p>提交时将重新核验当前候选和回答。确认的是选型意图；封装映射和实际电路仍待核验。</p>{state?.tasks.map(t => <div className="confirm-choice" key={t.id}><span>{t.module.title}</span><strong>{candidates.find(c => c.id === t.proposal?.selectedId)?.mpn}</strong></div>)}{state?.tasks.flatMap(t => t.proposal?.conflicts ?? []).map((c, i) => <p className="conflict" key={i}>{c}</p>)}{questions.map(q => <label className="field" key={q.question}>{q.question}<span className="question-advice">建议：{q.recommendation} · 依据：{q.basis}{questionHint(q)}</span><input required value={answers[q.question] ?? ''} onChange={e => setAnswers({ ...answers, [q.question]: e.target.value })} placeholder={q.validation && q.validation.kind !== 'text' ? `填写单个数值（${q.validation.kind === 'demand_ma' ? 'mA' : 'V'}）` : '填写你确定的指标或选择'} /></label>)}<button className="button primary small" disabled={!!pending} type="submit">确认本修订的选型与答案</button></form>}
     <div className="research-layout"><nav className="module-nav" aria-label="研究模块"><button className={!moduleId ? 'active' : ''} onClick={() => setModuleId(null)}><Layers3 size={16} /><span>系统方案<small>{state?.tasks.length ?? 0} 个模块 · {state?.plan?.interfaces.length ?? 0} 个接口</small></span></button><div className="module-section-title">模块 · {state?.tasks.length ?? 0}</div>{state?.tasks.map(t => <button key={t.id} className={moduleId === t.id ? 'active' : ''} onClick={() => setModuleId(t.id)}>{t.proposal?.confirmed ? <CheckCircle2 size={15} className="confirmed-icon" /> : t.status === 'running' ? <LoaderCircle size={15} className="spin" /> : t.status === 'failed' ? <AlertCircle size={15} /> : <span className={`task-dot ${t.status}`} />}<span>{t.module.title}<small>{t.proposal?.confirmed ? '已确认' : taskLabels[t.status]} · {t.proposal?.selectedId ? candidates.find(c => c.id === t.proposal?.selectedId)?.mpn : `${t.rounds}/12 轮`}</small></span></button>)}</nav>
       <div className="research-content">
         <form className="part-search" onSubmit={search}><Search size={15} /><label className="sr-only" htmlFor="part-query">查找器件型号</label><input id="part-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="输入完整型号或 C 编号，查找实际库器件" maxLength={120} /><button className="button small" type="submit" disabled={!!pending || !query.trim()}>{pending === 'search' ? <LoaderCircle size={13} className="spin" /> : '查找'}</button></form>{notice && <div className="search-notice" role="status">{notice}</div>}

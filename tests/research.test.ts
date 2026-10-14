@@ -9,7 +9,7 @@ import { createApp } from '../apps/server/src/app.ts';
 import { randomUUID } from 'node:crypto';
 import { ResearchPlanSchema, type Evidence } from '@harderagent/contracts';
 import { assertPublicUrl, isPrivateAddress } from '../apps/server/src/sources.ts';
-import { samplePlan, testParts, modelReply, call } from './research-fixtures.ts';
+import { samplePlan, sampleAnswers, testParts, modelReply, call } from './research-fixtures.ts';
 
 async function setup(t: TestContext, handler: (body: any) => unknown = modelReply, key = 'test-only-key', readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>) {
   let inFlight = 0, maxInFlight = 0;
@@ -98,7 +98,7 @@ test('old decisions are rejected, locked MPN cannot be replaced; confirmation do
   assert.throws(() => research.select(project.id, { batchId: final.batchId, revision: 1, taskId: mcu.id, proposalId: mcu.proposal!.id, candidateId: alternative.id }), /锁定型号/);
   for (const task of final.tasks) research.select(project.id, { batchId: final.batchId, revision: 1, taskId: task.id, proposalId: task.proposal!.id, candidateId: task.proposal!.candidateIds[0] });
   final = research.state(project.id)!;
-  const confirmation = { batchId: final.batchId, revision: 1, choices: final.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId! })), answers: [{ question: samplePlan.questions[0].question, answer: '用户测试答案：5 V输入，0–50℃' }] };
+  const confirmation = { batchId: final.batchId, revision: 1, choices: final.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId! })), answers: sampleAnswers };
   assert.equal((await app.inject({ method: 'POST', url: `/api/projects/${project.id}/decisions`, payload: confirmation })).statusCode, 200);
   assert.ok(research.state(project.id)!.tasks.every(t => t.proposal?.confirmed));
   assert.ok(research.state(project.id)!.candidates.every(c => c.library.mapping === 'unverified'));
@@ -124,7 +124,7 @@ test('cross-module voltage conflicts, dependency cycles and missing model config
     const call = reply.choices[0].message.tool_calls[0];
     if (call.function.name === 'proposal_submit') {
       const args = JSON.parse(call.function.arguments);
-      if (JSON.parse(body.messages[1].content).module.key === 'sensor') args.electrical.supplyMin = 5;
+      if (JSON.parse(body.messages[1].content).module.key === 'sensor') for (const profile of args.candidateElectrical) profile.electrical.supplyMin = 5;
       call.function.arguments = JSON.stringify(args);
     }
     return reply;
@@ -229,8 +229,10 @@ test('known downstream power demand exceeding source capacity prevents consolida
     const reply = modelReply(body), call = reply.choices[0].message.tool_calls[0];
     if (call.function.name === 'proposal_submit') {
       const args = JSON.parse(call.function.arguments), key = JSON.parse(body.messages[1].content).module.key;
-      if (key === 'power') args.electrical.capacityMa = 100;
-      if (['mcu', 'sensor'].includes(key)) args.electrical.demandMa = 60;
+      for (const profile of args.candidateElectrical) {
+        if (key === 'power') profile.electrical.capacityMa = 100;
+        if (['mcu', 'sensor'].includes(key)) profile.electrical.demandMa = 60;
+      }
       call.function.arguments = JSON.stringify(args);
     }
     return reply;
@@ -241,5 +243,198 @@ test('known downstream power demand exceeding source capacity prevents consolida
   const final = research.state(project.id)!;
   assert.ok(final.tasks.find(t => t.module.key === 'power')!.proposal!.conflicts.some(c => c.includes('120 mA') && c.includes('100 mA')));
   for (const task of final.tasks) research.select(project.id, { batchId: final.batchId, revision: 1, taskId: task.id, proposalId: task.proposal!.id, candidateId: task.proposal!.candidateIds[0] });
-  assert.throws(() => research.confirm(project.id, { batchId: final.batchId, revision: 1, choices: final.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.candidateIds[0] })), answers: [{ question: samplePlan.questions[0].question, answer: 'Fixture only' }] }), /冲突/);
+  assert.throws(() => research.confirm(project.id, { batchId: final.batchId, revision: 1, choices: final.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.candidateIds[0] })), answers: sampleAnswers }), /冲突/);
+});
+
+test('alternative candidate and 12 V answer are revalidated instead of using recommended 1.7–3.6 V limits', async t => {
+  const { app, research, store, project } = await setup(t);
+  const plan = structuredClone(samplePlan);
+  plan.interfaces = plan.interfaces.filter(e => e.to !== 'sensor'); // Isolate candidate input from the 3.3 V bus.
+  plan.questions.push({ question: '传感器供电是多少？', recommendation: '按候选输入范围确定。', basis: '测试替身范围，非实际电路证据。', validation: { kind: 'supply_voltage', moduleKey: 'sensor' } });
+  const batch = research.start(project.id, 1, plan);
+  await wait(() => !research.busy);
+  for (const task of research.state(project.id)!.tasks) research.select(project.id, { batchId: batch.batchId, revision: 1, taskId: task.id, proposalId: task.proposal!.id, candidateId: task.proposal!.recommendedId! });
+  const state = research.state(project.id)!;
+  const sensor = state.tasks.find(t => t.module.key === 'sensor')!;
+  const choices = () => research.state(project.id)!.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId! }));
+  const confirm = (value: string) => app.inject({ method: 'POST', url: `/api/projects/${project.id}/decisions`, payload: { batchId: state.batchId, revision: 1, choices: choices(), answers: [...sampleAnswers, { question: plan.questions.at(-1)!.question, answer: value }] } });
+  assert.equal((await confirm('3.3 V')).statusCode, 200);
+  const alternative = state.candidates.find(c => c.mpn === 'TMP112')!;
+  const selected = research.select(project.id, { batchId: state.batchId, revision: 1, taskId: sensor.id, proposalId: sensor.proposal!.id, candidateId: alternative.id });
+  assert.equal(selected.tasks.find(t => t.id === sensor.id)!.proposal!.electrical.supplyMin, 5);
+  assert.equal(selected.decisions.length, 0);
+  assert.ok(selected.tasks.every(t => !t.proposal!.confirmed));
+  const bad = await confirm('12 V');
+  assert.equal(bad.statusCode, 409);
+  assert.match(bad.json().error.message, /12 V.*5–5.5 V/);
+  const rejected = research.state(project.id)!;
+  assert.equal(rejected.decisions.length, 0);
+  assert.ok(rejected.tasks.every(t => !t.proposal!.confirmed));
+  assert.ok(rejected.tasks.find(t => t.id === sensor.id)!.proposal!.conflicts.some(c => c.includes('12 V')));
+  assert.equal((await confirm('5.25 V')).statusCode, 200); // Corrected answer clears old conflicts.
+  assert.equal((await confirm('12 V，温度 25℃')).statusCode, 409);
+  assert.equal(research.state(project.id)!.decisions.length, 0);
+  assert.ok(research.state(project.id)!.tasks.every(t => !t.proposal!.confirmed));
+});
+
+test('legacy candidate profiles and untyped questions cannot silently reuse old confirmation baselines', async t => {
+  const { research, store, project } = await setup(t);
+  const batch = research.start(project.id, 1, samplePlan);
+  await wait(() => !research.busy);
+  for (const task of research.state(project.id)!.tasks) research.select(project.id, { batchId: batch.batchId, revision: 1, taskId: task.id, proposalId: task.proposal!.id, candidateId: task.proposal!.recommendedId! });
+  const state = research.state(project.id)!;
+  const input = { batchId: batch.batchId, revision: 1, choices: state.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId! })), answers: sampleAnswers };
+  state.tasks[0].proposal!.candidateElectrical = [];
+  state.tasks[0].proposal!.conflicts = [];
+  store.saveResearch(state);
+  assert.throws(() => research.confirm(project.id, input), /独立电气参数/);
+  assert.equal(research.state(project.id)!.tasks[0].proposal!.electrical.supplyMax, null);
+  state.plan!.questions[0].validation = null;
+  store.saveResearch(state);
+  assert.throws(() => research.confirm(project.id, input), /缺少校验类型/);
+  assert.throws(() => research.confirm(project.id, { ...input, answers: [...sampleAnswers, sampleAnswers[0]] }), /不得重复/);
+});
+
+test('chat hands off exactly one research batch and actually dispatches independent module sessions', async t => {
+  const handler = (body: any) => {
+    const reply = modelReply(body);
+    if (reply.choices[0].message.tool_calls?.[0]?.function.name === 'request_research') {
+      reply.choices[0].message.tool_calls.push({ ...reply.choices[0].message.tool_calls[0], id: randomUUID() });
+    }
+    return reply;
+  };
+  const { app, store, research, project, requests, max } = await setup(t, handler);
+  const response = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { baseRevision: 1, content: '开始按模块研究器件选型。' } });
+  const conversationId = response.json().runId;
+  await wait(() => !!research.state(project.id) && !research.busy);
+  assert.equal(store.run(conversationId).status, 'completed');
+  const runs = store.detail(project.id).runs.filter(r => r.revision === 2);
+  assert.equal(runs.filter(r => r.kind === 'research').length, 1);
+  assert.equal(runs[0].kind, 'research');
+  const state = research.state(project.id)!;
+  assert.equal(state.revision, 2); assert.equal(state.tasks.length, 5);
+  assert.ok(state.tasks.every(t => t.proposal && !t.proposal.confirmed));
+  assert.ok(max() <= 3);
+  const taskIds = requests.filter(r => r.tools.some((t: any) => t.function.name === 'parts_search')).map(r => JSON.parse(r.messages[1].content).taskId);
+  assert.equal(new Set(taskIds).size, 5);
+  assert.equal(store.runEvents(conversationId).filter(e => e.kind === 'tool' && e.payload.name === 'request_research').length, 1);
+  assert.ok(store.runEvents(conversationId).some(e => e.payload.researchRunId === state.runId));
+});
+
+test('cancelling a staged chat research request prevents dispatch and late assistant writes', async t => {
+  let finalRequested = false;
+  const { app, store, research, project } = await setup(t, async body => {
+    const result = modelReply(body);
+    if (body.tools.some((tool: any) => tool.function.name === 'request_research') && result.choices[0].message.content) {
+      finalRequested = true; await new Promise(r => setTimeout(r, 200));
+    }
+    return result;
+  });
+  const response = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { baseRevision: 1, content: '研究供电与传感器选型。' } });
+  const id = response.json().runId;
+  await wait(() => finalRequested);
+  await app.inject({ method: 'POST', url: `/api/runs/${id}/cancel`, payload: {} });
+  await wait(() => store.run(id).status === 'cancelled');
+  assert.equal(research.state(project.id), null);
+  assert.equal(store.detail(project.id).runs.filter(r => r.kind === 'research').length, 0);
+  assert.ok(store.detail(project.id).messages.every(m => m.role === 'user'));
+});
+
+test('failed atomic handoff rolls back conversation completion, reply and research run', async t => {
+  const { store, project } = await setup(t);
+  const run = store.submit(project.id, '研究供电', 1);
+  store.setState(run.id, 'running');
+  assert.throws(() => store.createResearchRun(project.id, 2, () => { throw new Error('storage fixture failure'); }, { runId: run.id, answer: '即将研究' }), /storage fixture/);
+  assert.equal(store.run(run.id).status, 'running');
+  assert.equal(store.detail(project.id).runs.filter(r => r.kind === 'research').length, 0);
+  assert.ok(store.detail(project.id).messages.every(m => m.role === 'user'));
+  assert.equal(store.research(project.id), null);
+});
+
+test('restart preserves a staged chat dispatch without automatically running it; manual resume hands off once', async t => {
+  let staging = false, resumed = false;
+  const context = await setup(t, async body => {
+    if (body.tools.some((tool: any) => tool.function.name === 'request_research')) {
+      if (resumed) return { choices: [{ message: { content: '恢复完成，开始已登记的研究。' } }] };
+      const reply = modelReply(body);
+      if (reply.choices[0].message.content) { staging = true; await new Promise(r => setTimeout(r, 200)); }
+      return reply;
+    }
+    return modelReply(body);
+  });
+  const sent = await context.app.inject({ method: 'POST', url: `/api/projects/${context.project.id}/messages`, payload: { baseRevision: 1, content: '开始研究选型。' } });
+  const id = sent.json().runId;
+  await wait(() => staging);
+  await context.app.close();
+  const reopened = await createApp(context.options);
+  context.cleanupApps.push(reopened.app);
+  assert.equal(reopened.store.run(id).status, 'blocked');
+  assert.equal(reopened.store.run(id).recoveryRequired, true);
+  assert.equal(reopened.research.state(context.project.id), null);
+  resumed = true;
+  await reopened.app.inject({ method: 'POST', url: `/api/runs/${id}/resume`, payload: {} });
+  await wait(() => !!reopened.research.state(context.project.id) && !reopened.research.busy);
+  assert.equal(reopened.store.run(id).status, 'completed');
+  assert.equal(reopened.store.detail(context.project.id).runs.filter(r => r.kind === 'research').length, 1);
+  assert.equal(reopened.research.state(context.project.id)!.tasks.length, 5);
+});
+
+test('stale chat dispatch arguments cannot start research', async t => {
+  const { app, store, research, project } = await setup(t, body => {
+    if (!body.tools.some((tool: any) => tool.function.name === 'request_research')) return modelReply(body);
+    if (body.messages.at(-1).role !== 'tool') return call('request_research', { revision: 1 });
+    assert.equal(JSON.parse(body.messages.at(-1).content).error, 'invalid_arguments');
+    return { choices: [{ message: { content: '请使用当前修订重新研究。' } }] };
+  });
+  const sent = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { baseRevision: 1, content: '研究选型' } });
+  await wait(() => store.run(sent.json().runId).status === 'completed');
+  assert.equal(research.state(project.id), null);
+  assert.equal(store.detail(project.id).runs.filter(r => r.kind === 'research').length, 0);
+});
+
+test('structured load answers and selecting a different upstream voltage recheck all dependent modules', async t => {
+  const { research, store, project } = await setup(t);
+  const plan = structuredClone(samplePlan);
+  plan.questions.push({ question: '主控负载电流？', recommendation: '40 mA（测试用）', basis: '仅用于行为测试', validation: { kind: 'demand_ma', moduleKey: 'mcu' } });
+  const batch = research.start(project.id, 1, plan);
+  await wait(() => !research.busy);
+  let state = research.state(project.id)!;
+  const power = state.tasks.find(t => t.module.key === 'power')!;
+  power.proposal!.candidateElectrical[0].electrical.capacityMa = 100;
+  power.proposal!.candidateElectrical[0].electrical.logicVoltage = 5;
+  store.saveResearch(state);
+  const selected = research.select(project.id, { batchId: batch.batchId, revision: 1, taskId: power.id, proposalId: power.proposal!.id, candidateId: power.proposal!.recommendedId! });
+  assert.ok(selected.tasks.find(t => t.module.key === 'mcu')!.proposal!.conflicts.some(c => c.includes('5 V')));
+  power.proposal!.candidateElectrical[0].electrical.logicVoltage = 3.3;
+  store.saveResearch(state);
+  for (const task of state.tasks) research.select(project.id, { batchId: batch.batchId, revision: 1, taskId: task.id, proposalId: task.proposal!.id, candidateId: task.proposal!.recommendedId! });
+  state = research.state(project.id)!;
+  const input = { batchId: batch.batchId, revision: 1, choices: state.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId! })), answers: [...sampleAnswers, { question: plan.questions.at(-1)!.question, answer: '120 mA' }] };
+  assert.throws(() => research.confirm(project.id, input), /120 mA.*100 mA/);
+  input.answers.at(-1)!.answer = '40 mA';
+  assert.ok(research.confirm(project.id, input).tasks.every(t => t.proposal!.confirmed));
+});
+
+test('startup retains current typed confirmations and revokes legacy confirmations that cannot be revalidated', async t => {
+  const context = await setup(t);
+  const batch = context.research.start(context.project.id, 1, samplePlan);
+  await wait(() => !context.research.busy);
+  for (const task of context.research.state(context.project.id)!.tasks) context.research.select(context.project.id, { batchId: batch.batchId, revision: 1, taskId: task.id, proposalId: task.proposal!.id, candidateId: task.proposal!.recommendedId! });
+  const state = context.research.state(context.project.id)!;
+  context.research.confirm(context.project.id, { batchId: batch.batchId, revision: 1, choices: state.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId! })), answers: sampleAnswers });
+  await context.app.close();
+  const current = await createApp(context.options);
+  context.cleanupApps.push(current.app);
+  assert.ok(current.research.state(context.project.id)!.tasks.every(t => t.proposal!.confirmed));
+  const legacy = current.research.state(context.project.id)!;
+  legacy.tasks[0].proposal!.candidateElectrical = [];
+  legacy.plan!.questions[0].validation = null;
+  current.store.saveResearch(legacy);
+  await current.app.close();
+  const reopened = await createApp(context.options);
+  context.cleanupApps.push(reopened.app);
+  const rejected = reopened.research.state(context.project.id)!;
+  assert.equal(rejected.decisions.length, 0);
+  assert.ok(rejected.tasks.every(t => !t.proposal!.confirmed));
+  assert.equal(rejected.tasks[0].proposal!.electrical.supplyMin, null);
 });

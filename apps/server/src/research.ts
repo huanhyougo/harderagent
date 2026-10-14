@@ -8,6 +8,7 @@ import { planResearch, researchModule, ModelError, redact } from '@harderagent/a
 import { type PartsProvider, LibraryError } from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 import { readPublicSource } from './sources.js';
+import { revalidateSelection, validateAnswers } from './selection.js';
 
 const time = () => new Date().toISOString();
 export class ResearchEngine {
@@ -23,6 +24,11 @@ export class ResearchEngine {
       const state = store.research(project.id);
       if (!state) continue;
       for (const task of state.tasks) if (['queued', 'running'].includes(task.status)) { task.status = 'blocked'; task.reason = '服务曾中断，需手动恢复；剩余预算保留'; }
+      try {
+        revalidateSelection(state, state.decisions.length ? validateAnswers(state, state.decisions.at(-1)!.answers) : []);
+        if (state.tasks.some(t => t.proposal?.conflicts.length)) state.decisions = [];
+      } catch { state.decisions = []; revalidateSelection(state); }
+      if (!state.decisions.length) for (const task of state.tasks) if (task.proposal) task.proposal.confirmed = false;
       store.saveResearch(state);
     }
   }
@@ -39,18 +45,19 @@ export class ResearchEngine {
     if (!state || state.batchId !== batchId || state.stale || state.revision !== this.store.project(projectId).revision) throw new AppError(409, 'stale_research', '研究或确认属于旧需求修订，请重新研究');
     return state;
   }
-  start(projectId: string, revision: number, plan?: ResearchPlan) {
+  start(projectId: string, revision: number, plan?: ResearchPlan, handoff?: { runId: string; answer: string }) {
     const project = this.store.project(projectId);
     if (!project.requirement.trim()) throw new AppError(409, 'no_requirement', '请先保存工程需求');
     if (plan) this.validateLocks(plan, project.requirement);
-    const run = this.store.createResearchRun(projectId, revision);
-    const state: ResearchState = {
-      batchId: randomUUID(), runId: run.id, projectId, revision, plan: plan ?? null, plannerRounds: 0, tasks: [], candidates: [], evidence: [], decisions: [],
-      source: this.options.source ?? 'live', stale: false, createdAt: time(), updatedAt: time(),
-    };
-    if (plan) this.populateTasks(state, plan);
-    this.store.saveResearch(state);
-    this.store.addEvent(run.id, 'notice', { message: '模块研究已排队', batchId: state.batchId });
+    const state = this.store.createResearchRun(projectId, revision, run => {
+      const initial: ResearchState = {
+        batchId: randomUUID(), runId: run.id, projectId, revision, plan: plan ?? null, plannerRounds: 0, tasks: [], candidates: [], evidence: [], decisions: [],
+        source: this.options.source ?? 'live', stale: false, createdAt: time(), updatedAt: time(),
+      };
+      if (plan) this.populateTasks(initial, plan);
+      return initial;
+    }, handoff);
+    this.store.addEvent(state.runId, 'notice', { message: '模块研究已排队', batchId: state.batchId });
     this.enqueue(state);
     return state;
   }
@@ -91,7 +98,7 @@ export class ResearchEngine {
         const ids = state.tasks.filter(t => ['queued', 'blocked'].includes(t.status) && !t.proposal).map(t => t.id);
         await Promise.allSettled(ids.map(id => this.slot(() => this.workTask(projectId, batchId, id, controller.signal))));
         state = this.current(projectId, batchId);
-        for (const t of state.tasks) if (t.proposal) t.proposal.conflicts = this.conflicts(state, t, t.proposal);
+        revalidateSelection(state);
         this.store.saveResearch(state);
         if (controller.signal.aborted) {
           this.store.setState(runId, this.closing ? 'blocked' : 'cancelled', this.closing ? '服务停止，研究等待手动恢复' : '已停止研究；保留已经提交的模块成果', this.closing);
@@ -138,8 +145,8 @@ export class ResearchEngine {
       });
       state = this.current(projectId, batchId); task = state.tasks.find(t => t.id === taskId)!;
       if (signal.aborted) throw new Error('已停止');
-      const conflicts = this.conflicts(state, task, input);
-      task.proposal = { ...JSON.parse(redact(JSON.stringify(input), this.options.apiKey)), id: randomUUID(), createdAt: time(), selectedId: null, confirmed: false, conflicts };
+      task.proposal = { ...JSON.parse(redact(JSON.stringify(input), this.options.apiKey)), id: randomUUID(), createdAt: time(), selectedId: null, confirmed: false, conflicts: [] };
+      revalidateSelection(state);
       task.status = 'completed'; task.reason = input.candidateIds.length ? null : '模块已提交部分成果，尚无可用候选器件'; task.updatedAt = time();
       this.store.saveResearch(state);
       this.store.addEvent(state.runId, 'notice', { taskId, status: 'completed', message: '模块研究提案已保存，未替用户确认' });
@@ -202,6 +209,7 @@ export class ResearchEngine {
       if (input.taskId !== taskId || input.revision !== state.revision) throw new Error('提案任务或修订不一致');
       if (input.candidateIds.some(id => !allowed.has(id) || !state.candidates.some(c => c.id === id))) throw new Error('候选必须是本模块真实检索返回的器件');
       if (input.recommendedId && !input.candidateIds.includes(input.recommendedId)) throw new Error('推荐器件不属于候选集合');
+      if (new Set(input.candidateElectrical.map(p => p.candidateId)).size !== input.candidateElectrical.length || input.candidateElectrical.some(p => !input.candidateIds.includes(p.candidateId))) throw new Error('电气参数必须唯一绑定本提案候选');
       if (!input.candidateIds.length && !input.pending.length) throw new Error('无候选时必须说明具体缺项');
       for (const citation of input.citations) {
         const doc = state.evidence.find(e => e.id === citation.evidenceId && evidenceIds.has(e.id));
@@ -214,26 +222,6 @@ export class ResearchEngine {
     }
     throw new Error('tool_not_allowed');
   }
-  private conflicts(state: ResearchState, task: ResearchTask, input: ProposalInput): string[] {
-    const conflicts: string[] = [];
-    const recommended = state.candidates.find(c => c.id === input.recommendedId);
-    if (recommended && task.module.lockedMpns.length && !task.module.lockedMpns.includes(recommended.mpn)) conflicts.push('推荐型号与用户锁定型号不一致，不能选用替代型号');
-    for (const edge of state.plan?.interfaces ?? []) {
-      if (edge.to !== task.module.key) continue;
-      const upstream = state.tasks.find(t => t.module.key === edge.from)?.proposal?.electrical;
-      const voltage = upstream?.logicVoltage ?? edge.voltage;
-      if (voltage != null && input.electrical.supplyMin != null && voltage < input.electrical.supplyMin) conflicts.push(`${edge.label}：${voltage} V 低于本模块提案输入下限`);
-      if (voltage != null && input.electrical.supplyMax != null && voltage > input.electrical.supplyMax) conflicts.push(`${edge.label}：${voltage} V 高于本模块提案输入上限`);
-    }
-    if (input.electrical.supplyMin != null && input.electrical.supplyMax != null && input.electrical.supplyMin > input.electrical.supplyMax) conflicts.push('供电输入下限高于上限');
-    if (input.electrical.capacityMa != null) {
-      const consumers = [...new Set((state.plan?.interfaces ?? []).filter(e => e.from === task.module.key && /供电|电源|power|supply/i.test(e.label)).map(e => e.to))];
-      const demands = consumers.map(key => state.tasks.find(t => t.module.key === key)?.proposal?.electrical.demandMa);
-      const knownDemand = demands.reduce<number>((total, demand) => total + (demand ?? 0), 0);
-      if (knownDemand > input.electrical.capacityMa) conflicts.push(`已知供电负载 ${knownDemand} mA 超过本模块 ${input.electrical.capacityMa} mA 容量；未明确的负载仍待核对`);
-    }
-    return conflicts;
-  }
   select(projectId: string, input: z.infer<typeof SelectCandidateSchema>) {
     const state = this.current(projectId, input.batchId);
     if (state.revision !== input.revision) throw new AppError(409, 'stale_revision', '选用操作属于旧修订');
@@ -243,6 +231,7 @@ export class ResearchEngine {
     if (task!.module.lockedMpns.length && !task!.module.lockedMpns.includes(candidate.mpn)) throw new AppError(409, 'locked_mpn', '不能替换用户锁定型号，请先修改需求');
     proposal.selectedId = candidate.id; proposal.confirmed = false; state.decisions = [];
     for (const t of state.tasks) if (t.proposal) t.proposal.confirmed = false;
+    revalidateSelection(state);
     this.store.saveResearch(state); this.store.addEvent(state.runId, 'notice', { taskId: task!.id, message: '候选已选用，尚未集中确认' }); return state;
   }
   confirm(projectId: string, input: z.infer<typeof ConfirmSelectionSchema>) {
@@ -252,9 +241,19 @@ export class ResearchEngine {
     if (new Set(input.choices.map(c => c.taskId)).size !== state.tasks.length || input.choices.length !== state.tasks.length) throw new AppError(409, 'incomplete_selection', '请为全部模块选用候选器件后集中确认');
     for (const choice of input.choices) {
       const task = state.tasks.find(t => t.id === choice.taskId), p = task?.proposal;
-      if (!p || p.id !== choice.proposalId || p.selectedId !== choice.candidateId || p.conflicts.length) throw new AppError(409, 'invalid_selection', '提案已改变、候选未选用或存在冲突，请重新核对');
+      if (!p || p.id !== choice.proposalId || p.selectedId !== choice.candidateId) throw new AppError(409, 'invalid_selection', '提案已改变或候选未选用，请重新核对');
     }
-    for (const q of state.plan?.questions ?? []) if (!input.answers.some(a => a.question === q.question && a.answer.trim())) throw new AppError(409, 'missing_answer', '请集中回答待确定的关键指标');
+    state.decisions = [];
+    for (const task of state.tasks) if (task.proposal) task.proposal.confirmed = false;
+    try {
+      revalidateSelection(state, validateAnswers(state, input.answers));
+      const conflict = state.tasks.flatMap(t => t.proposal?.conflicts ?? [])[0];
+      if (conflict) throw new AppError(409, 'selection_conflict', `选型存在冲突：${conflict}`);
+    } catch (error) {
+      this.store.saveResearch(state);
+      this.store.addEvent(state.runId, 'notice', { message: '确认未通过重新核验，旧确认已失效' });
+      throw error;
+    }
     state.decisions.push({ ...input, id: randomUUID(), createdAt: time() });
     for (const task of state.tasks) if (task.proposal) task.proposal.confirmed = true;
     this.store.saveResearch(state); this.store.addEvent(state.runId, 'notice', { message: '用户已确认本修订的选型；封装映射、关键参数及实际电路仍待核验' }); return state;

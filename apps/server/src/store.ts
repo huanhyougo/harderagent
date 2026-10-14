@@ -170,16 +170,31 @@ export class Store {
     this.db.prepare('INSERT INTO research VALUES (?, ?) ON CONFLICT(projectId) DO UPDATE SET value=excluded.value').run(state.projectId, value);
     this.db.prepare('INSERT INTO research_history VALUES (?, ?, ?) ON CONFLICT(batchId) DO UPDATE SET value=excluded.value').run(state.batchId, state.projectId, value);
   }
-  createResearchRun(projectId: string, revision: number): Run {
-    return this.transaction(() => {
+  createResearchRun(projectId: string, revision: number, initialize: (run: Run) => ResearchState, handoff?: { runId: string; answer: string }): ResearchState {
+    const messageId = handoff ? randomUUID() : null;
+    const state = this.transaction(() => {
       if (this.project(projectId).revision !== revision) throw new AppError(409, 'stale_revision', '需求修订已更新，请刷新');
+      if (handoff) {
+        const conversation = this.run(handoff.runId);
+        if (conversation.projectId !== projectId || conversation.revision !== revision || conversation.kind !== 'conversation' || conversation.status !== 'running') throw new AppError(409, 'invalid_handoff', '对话不处于当前修订的可交接状态');
+        this.db.prepare('INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?, ?)').run(messageId, projectId, revision, 'assistant', handoff.answer, conversation.id, now());
+        this.db.prepare('UPDATE runs SET status=?, reason=?, recoveryRequired=0, updatedAt=? WHERE id=?').run('completed', '回复已保存，已交接模块研究', now(), conversation.id);
+      }
       const active = this.db.prepare("SELECT id FROM runs WHERE projectId=? AND (status IN ('queued','running','cancelling') OR recoveryRequired=1)").get(projectId);
       if (active) throw new AppError(409, 'run_active', '请先结束或取消当前工程的运行');
       const id = randomUUID(), time = now();
       this.db.prepare('INSERT INTO runs VALUES (?, ?, ?, ?, ?, NULL, 0, ?, ?)').run(id, projectId, revision, 'research', 'queued', time, time);
       this.db.prepare('UPDATE projects SET stage=?, updatedAt=? WHERE id=?').run('research', time, projectId);
-      return this.run(id);
+      const initial = initialize(this.run(id));
+      this.saveResearch(initial);
+      return initial;
     });
+    if (handoff) {
+      this.addEvent(handoff.runId, 'message', { messageId });
+      this.addEvent(handoff.runId, 'state', { status: 'completed', reason: '回复已保存，已交接模块研究', recoveryRequired: false });
+      this.addEvent(handoff.runId, 'notice', { message: '聊天已派发模块研究', researchRunId: state.runId, batchId: state.batchId });
+    }
+    return state;
   }
   setStage(projectId: string, stage: Project['stage']) { this.db.prepare('UPDATE projects SET stage=?, updatedAt=? WHERE id=?').run(stage, now(), projectId); }
   saveCatalog(projectId: string, candidateId: string, value: unknown) { this.db.prepare('INSERT INTO catalog VALUES (?, ?, ?) ON CONFLICT(projectId,candidateId) DO UPDATE SET value=excluded.value').run(projectId, candidateId, JSON.stringify(value)); }

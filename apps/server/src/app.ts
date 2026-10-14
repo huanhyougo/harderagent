@@ -89,12 +89,13 @@ export async function createApp(options: AppOptions) {
       if (!key || !store.settings().modelName) { store.setState(id, 'blocked', modelCapability().reason); return; }
       store.setState(id, 'running');
       try {
-        const answer = await converse({ settings: store.settings(), apiKey: key, signal: controller.signal, timeoutMs: options.modelTimeoutMs }, store.detail(run.projectId), name => store.addEvent(id, 'tool', { name, access: 'read_only' }));
+        const pendingResearch = store.runEvents(id).some(e => e.kind === 'tool' && e.payload.name === 'request_research' && e.payload.access === 'research_request');
+        const answer = await converse({ settings: store.settings(), apiKey: key, signal: controller.signal, timeoutMs: options.modelTimeoutMs }, store.detail(run.projectId), name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : 'read_only' }), pendingResearch);
         if (shuttingDown) { store.setState(id, 'blocked', '服务曾中断，请核对后手动恢复', true); return; }
         if (controller.signal.aborted) { store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留'); return; }
         if (store.project(run.projectId).revision !== run.revision) { store.setState(id, 'blocked', '需求修订已变更，旧回复未写入'); return; }
-        store.addAssistant(run, answer);
-        store.setState(id, 'completed');
+        if (answer.researchRequested) research.start(run.projectId, run.revision, undefined, { runId: id, answer: answer.content });
+        else { store.addAssistant(run, answer.content); store.setState(id, 'completed'); }
       } catch (error) {
         if (shuttingDown) store.setState(id, 'blocked', '服务曾中断；请核对后手动恢复', true);
         else if (controller.signal.aborted) store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留');

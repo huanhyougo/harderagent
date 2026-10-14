@@ -50,15 +50,21 @@ export async function probeModel(options: ModelOptions): Promise<void> {
   if (second.tool_calls?.length || !second.content?.trim()) throw new ModelError('tool_result_failed', '服务未完成工具结果回传验证');
 }
 
-export async function converse(options: ModelOptions, detail: ProjectDetail, onTool: (name: string) => void): Promise<string> {
-  const tools = [{ type: 'function', function: { name: 'read_project', description: 'Read the saved project requirements and current integration state. Read only.', parameters: { type: 'object', properties: {}, additionalProperties: false } } }];
-  const messages: ChatMessage[] = [{ role: 'system', content: '你是硬件工作台的需求助手，使用简体中文。当前仅实现 P1 的需求对话与工程存储。研究选型、器件封装核验、绘图和检查尚未实现。明确用户已提供的条件、缺失的关键指标与下一步建议，建议不得当作确认。不得宣称已经研究、派发代理、确认型号、绘图或通过检查。read_project 只读取数据。用户指定型号保持锁定；无证据参数保持待查证。不要输出密钥或服务端凭据。' },
+export type ConversationResult = { content: string; researchRequested: boolean };
+export async function converse(options: ModelOptions, detail: ProjectDetail, onTool: (name: string) => void, initialResearchRequested = false): Promise<ConversationResult> {
+  const tools = [
+    { type: 'function', function: { name: 'read_project', description: 'Read the saved project requirements and current integration capabilities. Read only.', parameters: { type: 'object', properties: {}, additionalProperties: false } } },
+    { type: 'function', function: { name: 'request_research', description: 'Request one module research batch for the current saved revision. Dispatch occurs only after this conversation completes; no confirmation or EDA writes.', parameters: { type: 'object', properties: { revision: { type: 'integer', minimum: 0 } }, required: ['revision'], additionalProperties: false } } },
+  ];
+  let researchRequested = initialResearchRequested;
+  const messages: ChatMessage[] = [{ role: 'system', content: `你是硬件工作台主 Agent，使用简体中文。当前支持 P2 模块研究和器件选型，已有原理图可以只读预览；新电路绘图、封装映射核验和电路检查尚未实现。当前需求修订为 ${detail.project.revision}。用户要求设计、选型、研究或调整硬件需求时，通过 request_research 请求当前修订的模块研究；缺少关键指标也先研究建议，不要求用户逐项批准分发。普通问答不必请求研究。read_project 只读取数据。request_research 仅登记请求，对话成功结束后服务端才启动独立规划与模块研究，重复请求会合并。收到登记结果后告知即将启动研究并结束回复，不能宣称研究已经完成。用户指定型号保持锁定；无证据参数保持待查证；建议不得当作确认。不得确认器件、执行宿主写入或宣称绘图及检查通过。不要输出密钥或服务端凭据。` },
     ...detail.messages.filter(m => m.role !== 'system').slice(-30).map(m => ({ role: m.role, content: m.content }))];
+  if (initialResearchRequested) messages.push({ role: 'system', content: '本次对话此前已登记当前修订的研究请求，尚未派发。恢复后该请求仍有效；完成回复后后端会交接，无需重复登记。' });
   for (let round = 0; round < 4; round++) {
     const result = await completion(options, messages, tools);
     if (!result.tool_calls?.length) {
       if (!result.content?.trim()) throw new ModelError('model_empty', '模型没有返回可用回复');
-      return redact(result.content, options.apiKey);
+      return { content: redact(result.content, options.apiKey), researchRequested };
     }
     messages.push({ role: 'assistant', content: result.content ?? null, tool_calls: result.tool_calls });
     for (const call of result.tool_calls) {
@@ -66,9 +72,16 @@ export async function converse(options: ModelOptions, detail: ProjectDetail, onT
       if (call.function.name === 'read_project') {
         try {
           z.object({}).strict().parse(JSON.parse(call.function.arguments));
-          payload = { project: detail.project, integration: { phase: 'P1', research: 'not_implemented', eda: 'unverified' } };
+          payload = { project: detail.project, integration: { phase: 'P2', research: 'dispatch_supported', eda: 'read_only_preview', mapping: 'unverified', drawing: 'not_implemented' } };
           onTool('read_project');
         } catch { payload = { error: 'invalid_arguments' }; }
+      } else if (call.function.name === 'request_research') {
+        try {
+          z.object({ revision: z.literal(detail.project.revision) }).strict().parse(JSON.parse(call.function.arguments));
+          if (!researchRequested) onTool('request_research');
+          researchRequested = true;
+          payload = { accepted: true, revision: detail.project.revision, status: 'pending_conversation_completion', duplicateRequests: 'coalesced' };
+        } catch { payload = { error: 'invalid_arguments', reason: '研究请求必须绑定当前保存的需求修订' }; }
       }
       messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(payload) });
     }

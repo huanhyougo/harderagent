@@ -9,9 +9,7 @@ const model = createServer(async (request, response) => {
   let raw = ''; for await (const chunk of request) raw += chunk;
   const body = JSON.parse(raw);
   await new Promise(resolve => setTimeout(resolve, 90));
-  const payload = body.tools.some((t: any) => t.function.name === 'read_project')
-    ? { choices: [{ message: { content: '自动化测试替身：已整理用户需求，尚未完成选型或绘图。' } }] }
-    : modelReply(body);
+  const payload = modelReply(body);
   response.writeHead(200, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(payload));
 });
 model.listen(0, '127.0.0.1'); await once(model, 'listening');

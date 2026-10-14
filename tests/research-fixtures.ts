@@ -16,8 +16,12 @@ export const samplePlan: ResearchPlan = {
     { from: 'mcu', to: 'sensor', label: 'I²C', voltage: 3.3, source: 'proposed' },
     { from: 'mcu', to: 'uart', label: 'UART', voltage: 3.3, source: 'proposed' },
   ],
-  questions: [{ question: '温度范围和供电输入是多少？', recommendation: '先确定使用场景，再选择对应量程与供电方案。', basis: '当前用户需求未给出范围；没有把建议当作已确认指标。' }],
+  questions: [
+    { question: '辅助供电模块输入是多少？', recommendation: '测试夹具建议 5 V。', basis: '测试用输入范围为 2–5.5 V，非真实器件证据。', validation: { kind: 'supply_voltage', moduleKey: 'power' } },
+    { question: '温度范围是多少？', recommendation: '先确定使用场景，再选择对应量程。', basis: '当前用户需求未给出范围；没有把建议当作已确认指标。', validation: { kind: 'text' } },
+  ],
 };
+export const sampleAnswers = samplePlan.questions.map(q => ({ question: q.question, answer: q.validation?.kind === 'supply_voltage' ? '5 V' : '0–50℃（测试答案）' }));
 const cached = new Map<string, Candidate>();
 export const testParts: PartsProvider = {
   async search(query) {
@@ -28,7 +32,7 @@ export const testParts: PartsProvider = {
         id: `test:${mpn}`, mpn, manufacturer: '测试替身 · 非实时库数据', description: '自动化测试夹具；不得作为实际选型依据。',
         lcsc: null, packageName: mpn.startsWith('STM32') ? 'LQFP-64 · 测试夹具' : '测试封装',
         library: { libraryUuid: randomUUID().replaceAll('-', ''), deviceUuid: randomUUID().replaceAll('-', ''), symbolUuid: randomUUID().replaceAll('-', ''), footprintUuid: randomUUID().replaceAll('-', ''), mapping: 'unverified' },
-        parameters: [{ name: '测试供电范围', value: '1.7–3.6 V', source: 'library' }, { name: '测试 Flash', value: mpn.includes('RBT6') ? '128 KB' : '512 KB', source: 'library' }],
+        parameters: [{ name: '测试供电范围', value: mpn === 'TMP112' ? '5.0–5.5 V' : ['TPS7A2033', 'AP2112K'].includes(mpn) ? '2–5.5 V' : '1.7–3.6 V', source: 'library' }, { name: '测试 Flash', value: mpn.includes('RBT6') ? '128 KB' : '512 KB', source: 'library' }],
         datasheetUrl: 'https://example.com/test-source', stock: null, price: null, fetchedAt: new Date().toISOString(), source: 'test',
       }));
       return structuredClone(cached.get(mpn)!);
@@ -37,11 +41,18 @@ export const testParts: PartsProvider = {
   async inspect(candidate) { return structuredClone(candidate); },
 };
 
-export function modelReply(body: any) {
+export function modelReply(body: any): any {
+  if (body.tools.some((tool: any) => tool.function.name === 'request_research')) {
+    const last = body.messages.at(-1);
+    if (last.role !== 'tool') return call('read_project', {});
+    const result = JSON.parse(last.content);
+    if (result.project) return call('request_research', { revision: result.project.revision });
+    return { choices: [{ message: { content: '自动化测试替身：即将按模块启动研究，尚未确认选型或绘图。' } }] };
+  }
   if (body.tools.some((tool: any) => tool.function.name === 'submit_plan')) return call('submit_plan', samplePlan);
   const input = JSON.parse(body.messages[1].content);
   const last = body.messages.at(-1);
-  if (last.role !== 'tool') return call('parts_search', { query: input.module.queries[0].startsWith('STM32') ? 'STM32G474' : input.module.queries[0] });
+  if (last.role !== 'tool') return call('parts_search', { query: input.module.queries[0].startsWith('STM32') ? 'STM32G474' : input.module.key === 'sensor' ? 'TMP11' : input.module.queries[0] });
   const candidates = body.messages.filter((message: any) => message.role === 'tool').map((message: any) => {
     try { return JSON.parse(message.content); } catch { return null; }
   }).find((payload: any) => Array.isArray(payload) && payload[0]?.mpn) ?? [];
@@ -50,6 +61,7 @@ export function modelReply(body: any) {
     candidateIds: candidates.map((c: any) => c.id), recommendedId: candidates[0]?.id ?? null,
     reasons: ['测试夹具推荐理由：优先保留用户指定的完整型号。'], risks: ['缺少原厂资料核验，封装映射未核验。'], pending: ['采购库存与报价未查询。'], citations: [],
     electrical: { supplyMin: 1.7, supplyMax: 3.6, logicVoltage: 3.3, demandMa: null, capacityMa: null },
+    candidateElectrical: candidates.map((c: any) => ({ candidateId: c.id, electrical: { supplyMin: c.mpn === 'TMP112' ? 5 : input.module.key === 'power' ? 2 : 1.7, supplyMax: c.mpn === 'TMP112' || input.module.key === 'power' ? 5.5 : 3.6, logicVoltage: 3.3, demandMa: null, capacityMa: null } })),
   });
 }
 export function call(name: string, args: unknown) { return { choices: [{ message: { content: null, tool_calls: [{ id: randomUUID(), type: 'function', function: { name, arguments: JSON.stringify(args) } }] } }] }; }

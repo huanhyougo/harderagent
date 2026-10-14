@@ -10,15 +10,28 @@ export const CandidateSchema = z.object({
   datasheetUrl: Url.nullable(), stock: z.number().nonnegative().nullable(), price: z.number().nonnegative().nullable(), fetchedAt: z.string(), source: z.enum(['eda', 'test']),
 });
 export const ModuleSpecSchema = z.object({ key: Key, title: Text, objective: Text, queries: z.array(Text).max(5), lockedMpns: z.array(Text).max(5), dependencies: z.array(Key).max(10) }).strict();
+export const ElectricalSchema = z.object({ supplyMin: z.number().finite().nonnegative().nullable(), supplyMax: z.number().finite().nonnegative().nullable(), logicVoltage: z.number().finite().nonnegative().nullable(), demandMa: z.number().finite().nonnegative().nullable(), capacityMa: z.number().finite().nonnegative().nullable() }).strict();
+const QuestionValidationSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text') }).strict(),
+  z.object({ kind: z.enum(['supply_voltage', 'logic_voltage', 'demand_ma']), moduleKey: Key }).strict(),
+]);
 export const ResearchPlanSchema = z.object({
   summary: Text, modules: z.array(ModuleSpecSchema).min(1).max(12),
   interfaces: z.array(z.object({ from: Key, to: Key, label: Text, voltage: z.number().positive().nullable(), source: z.enum(['user', 'proposed']) }).strict()).max(30),
-  questions: z.array(z.object({ question: Text, recommendation: Text, basis: Text }).strict()).max(15),
+  questions: z.array(z.object({ question: Text, recommendation: Text, basis: Text, validation: QuestionValidationSchema.nullable().default(null) }).strict()).max(15),
 }).strict().superRefine((plan, ctx) => {
   const keys = new Set(plan.modules.map(m => m.key));
   if (keys.size !== plan.modules.length) ctx.addIssue({ code: 'custom', message: '模块标识重复' });
   for (const m of plan.modules) if (m.dependencies.some(key => !keys.has(key) || key === m.key)) ctx.addIssue({ code: 'custom', message: '模块依赖无效' });
   for (const edge of plan.interfaces) if (!keys.has(edge.from) || !keys.has(edge.to) || edge.from === edge.to) ctx.addIssue({ code: 'custom', message: '模块接口无效' });
+  if (new Set(plan.questions.map(q => q.question)).size !== plan.questions.length) ctx.addIssue({ code: 'custom', message: '关键问题重复' });
+  const targets = new Set<string>();
+  for (const q of plan.questions) if (q.validation && q.validation.kind !== 'text') {
+    if (!keys.has(q.validation.moduleKey)) ctx.addIssue({ code: 'custom', message: '关键问题的作用模块无效' });
+    const target = `${q.validation.moduleKey}:${q.validation.kind}`;
+    if (targets.has(target)) ctx.addIssue({ code: 'custom', message: '关键问题的电气指标重复' });
+    targets.add(target);
+  }
   function hasCycle(key: string, ancestors: Set<string>): boolean {
     if (ancestors.has(key)) return true;
     const next = new Set([...ancestors, key]);
@@ -31,7 +44,8 @@ export const ProposalInputSchema = z.object({
   candidateIds: z.array(z.string().min(1).max(150)).max(5), recommendedId: z.string().nullable(),
   reasons: z.array(Text).max(10), risks: z.array(Text).max(15), pending: z.array(Text).max(15),
   citations: z.array(z.object({ candidateId: z.string(), name: Text, value: Text, evidenceId: z.string(), page: z.number().int().positive(), quote: Text }).strict()).max(20),
-  electrical: z.object({ supplyMin: z.number().nonnegative().nullable(), supplyMax: z.number().nonnegative().nullable(), logicVoltage: z.number().nonnegative().nullable(), demandMa: z.number().nonnegative().nullable(), capacityMa: z.number().nonnegative().nullable() }).strict(),
+  electrical: ElectricalSchema,
+  candidateElectrical: z.array(z.object({ candidateId: z.string().min(1).max(150), electrical: ElectricalSchema }).strict()).max(5).default([]),
 }).strict();
 export const ProposalSchema = ProposalInputSchema.extend({ id: z.uuid(), createdAt: z.string(), conflicts: z.array(z.string()), selectedId: z.string().nullable(), confirmed: z.boolean() });
 export const ResearchTaskSchema = z.object({
