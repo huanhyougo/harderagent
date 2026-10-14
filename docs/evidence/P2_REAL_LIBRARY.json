@@ -1,0 +1,364 @@
+{
+  "checkedAt": "2026-10-14T08:12:01.715Z",
+  "method": "read_only_cli",
+  "results": [
+    {
+      "query": "STM32G474RET6",
+      "candidates": [
+        {
+          "id": "0819f05c4eef4c71ace90d822a990e87:1649f62e48644cf0a2967adb1911cf7b",
+          "mpn": "STM32G474RET6",
+          "manufacturer": "ST(意法半导体)",
+          "description": "CPU内核:ARM Cortex-M4F;CPU最大主频:170MHz;CPU位数:32 Bit;",
+          "lcsc": "C521608",
+          "packageName": "LQFP-64(10x10)",
+          "library": {
+            "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+            "deviceUuid": "1649f62e48644cf0a2967adb1911cf7b",
+            "symbolUuid": "687cde441efa4c73a0741c3b5c1b83d7",
+            "footprintUuid": "90a2611289f34560adc652831e7b3901",
+            "mapping": "unverified"
+          },
+          "parameters": [
+            {
+              "name": "CPU Core",
+              "value": "ARM Cortex-M4F",
+              "source": "library"
+            },
+            {
+              "name": "CPU Maximum Speed",
+              "value": "170MHz",
+              "source": "library"
+            },
+            {
+              "name": "Core Size",
+              "value": "32 Bit",
+              "source": "library"
+            },
+            {
+              "name": "Program Storage Size",
+              "value": "512KB",
+              "source": "library"
+            },
+            {
+              "name": "Program Memory Type",
+              "value": "FLASH",
+              "source": "library"
+            },
+            {
+              "name": "RAM Size",
+              "value": "128KB",
+              "source": "library"
+            },
+            {
+              "name": "EEPROM",
+              "value": "-",
+              "source": "library"
+            },
+            {
+              "name": "Number of I/O",
+              "value": "52",
+              "source": "library"
+            },
+            {
+              "name": "ADC (Bit)",
+              "value": "12bit",
+              "source": "library"
+            },
+            {
+              "name": "DAC (Bit)",
+              "value": "12bit",
+              "source": "library"
+            },
+            {
+              "name": "Oscillator Type",
+              "value": "内置",
+              "source": "library"
+            },
+            {
+              "name": "Voltage - Supply",
+              "value": "1.71V~3.6V",
+              "source": "library"
+            },
+            {
+              "name": "Operating Temperature",
+              "value": "-40℃~+85℃",
+              "source": "library"
+            }
+          ],
+          "datasheetUrl": "https://item.szlcsc.com/datasheet/STM32G474RET6/538858.html",
+          "stock": null,
+          "price": null,
+          "fetchedAt": "2026-10-14T08:11:54.829Z",
+          "source": "eda"
+        }
+      ],
+      "inspected": {
+        "id": "0819f05c4eef4c71ace90d822a990e87:1649f62e48644cf0a2967adb1911cf7b",
+        "mpn": "STM32G474RET6",
+        "manufacturer": "ST(意法半导体)",
+        "description": "CPU内核:ARM Cortex-M4F;CPU最大主频:170MHz;CPU位数:32 Bit;",
+        "lcsc": "C521608",
+        "packageName": "LQFP-64(10x10)",
+        "library": {
+          "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+          "deviceUuid": "1649f62e48644cf0a2967adb1911cf7b",
+          "symbolUuid": "687cde441efa4c73a0741c3b5c1b83d7",
+          "footprintUuid": "90a2611289f34560adc652831e7b3901",
+          "mapping": "unverified"
+        },
+        "parameters": [
+          {
+            "name": "CPU Core",
+            "value": "ARM Cortex-M4F",
+            "source": "library"
+          },
+          {
+            "name": "CPU Maximum Speed",
+            "value": "170MHz",
+            "source": "library"
+          },
+          {
+            "name": "Core Size",
+            "value": "32 Bit",
+            "source": "library"
+          },
+          {
+            "name": "Program Storage Size",
+            "value": "512KB",
+            "source": "library"
+          },
+          {
+            "name": "Program Memory Type",
+            "value": "FLASH",
+            "source": "library"
+          },
+          {
+            "name": "RAM Size",
+            "value": "128KB",
+            "source": "library"
+          },
+          {
+            "name": "EEPROM",
+            "value": "-",
+            "source": "library"
+          },
+          {
+            "name": "Number of I/O",
+            "value": "52",
+            "source": "library"
+          },
+          {
+            "name": "ADC (Bit)",
+            "value": "12bit",
+            "source": "library"
+          },
+          {
+            "name": "DAC (Bit)",
+            "value": "12bit",
+            "source": "library"
+          },
+          {
+            "name": "Oscillator Type",
+            "value": "内置",
+            "source": "library"
+          },
+          {
+            "name": "Voltage - Supply",
+            "value": "1.71V~3.6V",
+            "source": "library"
+          },
+          {
+            "name": "Operating Temperature",
+            "value": "-40℃~+85℃",
+            "source": "library"
+          }
+        ],
+        "datasheetUrl": "https://item.szlcsc.com/datasheet/STM32G474RET6/538858.html",
+        "stock": null,
+        "price": null,
+        "fetchedAt": "2026-10-14T08:11:57.423Z",
+        "source": "eda"
+      }
+    },
+    {
+      "query": "STM32G474RBT6",
+      "candidates": [
+        {
+          "id": "0819f05c4eef4c71ace90d822a990e87:0711ae7c6955400d91e36cb4930590e7",
+          "mpn": "STM32G474RBT6",
+          "manufacturer": "ST(意法半导体)",
+          "description": "CPU内核:ARM Cortex-M4F;CPU最大主频:170MHz;CPU位数:32 Bit;",
+          "lcsc": "C529413",
+          "packageName": "LQFP-64(10x10)",
+          "library": {
+            "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+            "deviceUuid": "0711ae7c6955400d91e36cb4930590e7",
+            "symbolUuid": "894ffdaad0044c76978c911c6696fcb8",
+            "footprintUuid": "90a2611289f34560adc652831e7b3901",
+            "mapping": "unverified"
+          },
+          "parameters": [
+            {
+              "name": "CPU Core",
+              "value": "ARM Cortex-M4F",
+              "source": "library"
+            },
+            {
+              "name": "CPU Maximum Speed",
+              "value": "170MHz",
+              "source": "library"
+            },
+            {
+              "name": "Core Size",
+              "value": "32 Bit",
+              "source": "library"
+            },
+            {
+              "name": "Program Storage Size",
+              "value": "128KB",
+              "source": "library"
+            },
+            {
+              "name": "Program Memory Type",
+              "value": "FLASH",
+              "source": "library"
+            },
+            {
+              "name": "RAM Size",
+              "value": "128KB",
+              "source": "library"
+            },
+            {
+              "name": "EEPROM",
+              "value": "-",
+              "source": "library"
+            },
+            {
+              "name": "Number of I/O",
+              "value": "52",
+              "source": "library"
+            },
+            {
+              "name": "ADC (Bit)",
+              "value": "12bit",
+              "source": "library"
+            },
+            {
+              "name": "DAC (Bit)",
+              "value": "12bit",
+              "source": "library"
+            },
+            {
+              "name": "Oscillator Type",
+              "value": "内置",
+              "source": "library"
+            },
+            {
+              "name": "Voltage - Supply",
+              "value": "1.71V~3.6V",
+              "source": "library"
+            },
+            {
+              "name": "Operating Temperature",
+              "value": "-40℃~+85℃",
+              "source": "library"
+            }
+          ],
+          "datasheetUrl": "https://item.szlcsc.com/datasheet/STM32G474RBT6/549641.html",
+          "stock": null,
+          "price": null,
+          "fetchedAt": "2026-10-14T08:11:59.983Z",
+          "source": "eda"
+        }
+      ],
+      "inspected": {
+        "id": "0819f05c4eef4c71ace90d822a990e87:0711ae7c6955400d91e36cb4930590e7",
+        "mpn": "STM32G474RBT6",
+        "manufacturer": "ST(意法半导体)",
+        "description": "CPU内核:ARM Cortex-M4F;CPU最大主频:170MHz;CPU位数:32 Bit;",
+        "lcsc": "C529413",
+        "packageName": "LQFP-64(10x10)",
+        "library": {
+          "libraryUuid": "0819f05c4eef4c71ace90d822a990e87",
+          "deviceUuid": "0711ae7c6955400d91e36cb4930590e7",
+          "symbolUuid": "894ffdaad0044c76978c911c6696fcb8",
+          "footprintUuid": "90a2611289f34560adc652831e7b3901",
+          "mapping": "unverified"
+        },
+        "parameters": [
+          {
+            "name": "CPU Core",
+            "value": "ARM Cortex-M4F",
+            "source": "library"
+          },
+          {
+            "name": "CPU Maximum Speed",
+            "value": "170MHz",
+            "source": "library"
+          },
+          {
+            "name": "Core Size",
+            "value": "32 Bit",
+            "source": "library"
+          },
+          {
+            "name": "Program Storage Size",
+            "value": "128KB",
+            "source": "library"
+          },
+          {
+            "name": "Program Memory Type",
+            "value": "FLASH",
+            "source": "library"
+          },
+          {
+            "name": "RAM Size",
+            "value": "128KB",
+            "source": "library"
+          },
+          {
+            "name": "EEPROM",
+            "value": "-",
+            "source": "library"
+          },
+          {
+            "name": "Number of I/O",
+            "value": "52",
+            "source": "library"
+          },
+          {
+            "name": "ADC (Bit)",
+            "value": "12bit",
+            "source": "library"
+          },
+          {
+            "name": "DAC (Bit)",
+            "value": "12bit",
+            "source": "library"
+          },
+          {
+            "name": "Oscillator Type",
+            "value": "内置",
+            "source": "library"
+          },
+          {
+            "name": "Voltage - Supply",
+            "value": "1.71V~3.6V",
+            "source": "library"
+          },
+          {
+            "name": "Operating Temperature",
+            "value": "-40℃~+85℃",
+            "source": "library"
+          }
+        ],
+        "datasheetUrl": "https://item.szlcsc.com/datasheet/STM32G474RBT6/549641.html",
+        "stock": null,
+        "price": null,
+        "fetchedAt": "2026-10-14T08:12:01.713Z",
+        "source": "eda"
+      }
+    }
+  ]
+}

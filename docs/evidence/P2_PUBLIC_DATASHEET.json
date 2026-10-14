@@ -1,0 +1,24 @@
+{
+  "status": "passed",
+  "url": "https://www.ti.com/lit/ds/symlink/tmp117.pdf",
+  "title": "tmp117.pdf",
+  "sha256": "afe974873c80a7a4e1d342e9044e71c6f905caf4f04c1f0ea0df5c6ba35f980e",
+  "kind": "pdf",
+  "fetchedAt": "2026-10-14T08:22:06.844Z",
+  "extractedPages": 50,
+  "firstPageExcerpt": "TMP117 High-Accuracy, Low-Power, Digital Temperature Sensor  With SMBus ™ - and I 2 C-Compatible Interface  1   Features  •   TMP117 high-accuracy temperature sensor  –   ±0.1 °C (maximum) from –20 °C to 50 °C  –   ±0.15 °C (maximum) from –40 °C to 70 °C  –   ±0.2 °C (maximum) from –40 °C to 100 °C  –   ±0.25 °C (maximum) from –55 °C to 125 °C  –   ±0.3 °C (maximum) from –55 °C to 150 °C  •   Operating temperature range: –55 °C to 150 °C  •   Low power consumption:  –   3.5-μA, 1-Hz conversion cycle  –   150-nA shutdown current  •   Supply range:  –   1.7 V to 5.5 V from –55 °C to 70 °C  –   1.8 V to 5.5 V from –55 °C to 150 °C  •   16-bit resolution: 0.0078°C (1 LSB)  •   Programmable temperature alert limits  •   Selectable averaging  •   Digital offset for system correction  •   General-purpose EEPROM: 48 bits  •   NIST traceability  •   SMBus ™ , I 2 C interface compatibility  •   Medical grade: meets ASTM E1112 and ISO 80601-2-56  •   RTDs replacement: PT100, PT500, PT1000  2   Applications  •   Electronic thermometers  •   Wireless environmental sensors  •   Thermostats  •   Automotive test equipment  •   Wearable fitness and activity monitors  •   Cold chain asset tracking  •   Gas meters and heat meters  •   Temperature transmitters  3   Description  The TMP117 is a high-precision digital temperature sensor.   It   is   designed   to   meet   ASTM   E1112 and ISO 80601 requirements for electronic patient thermometers.   The   TMP117   provides   a   16-bit temperature   result   with   a   resolution   of   0.0078   °C and   an   accuracy   of   up   to   ±0.1   °C   across   the temperature   range   of   –20   °C   to   50   °C   with   no calibration.   The   TMP117   has   in   interface   that   is I 2 C-   and   SMBus ™ -compatible,   programmable   alert ",
+  "matchedPages": [
+    {
+      "page": 1,
+      "excerpt": " °C  •   Low power consumption:  –   3.5-μA, 1-Hz conversion cycle  –   150-nA shutdown current  •   Supply range:  –   1.7 V to 5.5 V from –55 °C to 70 °C  –   1.8 V to 5.5 V from –55 °C to 150 °C  •   16-bit resolution: 0.0078°C (1 LSB)  •   Programmable temperature alert limits  •   Selectable averaging  •   Digital"
+    },
+    {
+      "page": 2,
+      "excerpt": "ables, figures, and cross-references throughout the document .................. 1  •   Changed minimum supply rating to 1.7 V for restricted temperature range .......................................................   1  •   Updated minimum supply voltage in Description .................................................."
+    },
+    {
+      "page": 5,
+      "excerpt": "  Recommended Operating Conditions  MIN   NOM   MAX   UNIT  V+   Supply voltage, T A   = -55 °C to 150 °C   1.8   3.3   5.5   V  V+   Supply voltage, T A   = -55 °C to 70 °C   1.7   5.5   V  V I/O   SCL, SDA, ALERT and ADD0   0   5.5   V  T A   Operating free-air temperature   –55   150   °C  6.4   Thermal Information "
+    }
+  ]
+}

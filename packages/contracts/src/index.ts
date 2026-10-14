@@ -1,0 +1,74 @@
+import { z } from 'zod';
+
+export const Id = z.uuid();
+export const Stage = z.enum(['requirements', 'research', 'confirmation', 'drawing', 'delivery']);
+export const RunStatus = z.enum(['queued', 'running', 'waiting_user', 'blocked', 'cancelling', 'cancelled', 'failed', 'completed']);
+export const ProjectSchema = z.object({
+  id: Id, name: z.string(), revision: z.number().int().nonnegative(), stage: Stage,
+  requirement: z.string(), createdAt: z.string(), updatedAt: z.string(),
+});
+export const RevisionSchema = z.object({ number: z.number().int(), requirement: z.string(), createdAt: z.string() });
+export const MessageSchema = z.object({
+  id: Id, projectId: Id, revision: z.number().int(), role: z.enum(['user', 'assistant', 'system']),
+  content: z.string(), runId: Id.nullable(), createdAt: z.string(),
+});
+export const RunSchema = z.object({
+  id: Id, projectId: Id, revision: z.number().int(), kind: z.enum(['conversation', 'research']), status: RunStatus,
+  reason: z.string().nullable(), recoveryRequired: z.boolean(), createdAt: z.string(), updatedAt: z.string(),
+});
+export const RunEventSchema = z.object({
+  id: z.number().int().positive(), runId: Id, kind: z.enum(['state', 'message', 'tool', 'notice']),
+  payload: z.record(z.string(), z.unknown()), createdAt: z.string(),
+});
+export const ArtifactSchema = z.object({
+  id: Id, projectId: Id, revision: z.number().int(), kind: z.enum(['project-json', 'schematic-svg']),
+  name: z.string(), mediaType: z.string(), size: z.number().int(), source: z.enum(['local', 'eda']), createdAt: z.string(),
+});
+export const ProjectDetailSchema = z.object({
+  project: ProjectSchema, revisions: z.array(RevisionSchema), messages: z.array(MessageSchema),
+  runs: z.array(RunSchema), artifacts: z.array(ArtifactSchema),
+});
+const Endpoint = z.string().trim().max(500).refine(value => {
+  try {
+    const u = new URL(value);
+    return ['http:', 'https:'].includes(u.protocol) && !u.username && !u.password && !u.search && !u.hash;
+  } catch { return false; }
+}, '请输入不包含凭据或查询参数的 HTTP(S) API 地址');
+export const SettingsSchema = z.object({
+  modelBaseUrl: Endpoint,
+  modelName: z.string().trim().max(200),
+  cliPath: z.string().trim().max(1000).refine(v => !/[\x00-\x1f]/.test(v), '路径含无效字符'),
+}).strict();
+export const ModelCapabilitySchema = z.object({
+  status: z.enum(['unconfigured', 'unverified', 'verified', 'failed']),
+  keyConfigured: z.boolean(), baseUrl: z.string(), model: z.string(), reason: z.string(), checkedAt: z.string().nullable(),
+});
+export const EdaCapabilitySchema = z.object({
+  status: z.enum(['missing', 'blocked', 'unverified']), installed: z.boolean(), version: z.string().nullable(),
+  minimumVersion: z.string(), cliPath: z.string(), reason: z.string(), checkedAt: z.string(),
+});
+export const CapabilitiesSchema = z.object({
+  mode: z.literal('local'), phase: z.enum(['P1', 'P2']), model: ModelCapabilitySchema, eda: EdaCapabilitySchema,
+});
+export const CreateProjectSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
+export const SubmitMessageSchema = z.object({ content: z.string().trim().min(1).max(12000), baseRevision: z.number().int().nonnegative() }).strict();
+export const ErrorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export const stages = [
+  { id: 'requirements', label: '需求' }, { id: 'research', label: '研究与选型' },
+  { id: 'confirmation', label: '方案确认' }, { id: 'drawing', label: '原理图' }, { id: 'delivery', label: '检查交付' },
+] as const;
+export const statusLabels: Record<z.infer<typeof RunStatus>, string> = {
+  queued: '排队中', running: '进行中', waiting_user: '等待确认', blocked: '已阻塞',
+  cancelling: '正在取消', cancelled: '已取消', failed: '失败', completed: '已完成',
+};
+export type Project = z.infer<typeof ProjectSchema>;
+export type ProjectDetail = z.infer<typeof ProjectDetailSchema>;
+export type Message = z.infer<typeof MessageSchema>;
+export type Run = z.infer<typeof RunSchema>;
+export type RunEvent = z.infer<typeof RunEventSchema>;
+export type Artifact = z.infer<typeof ArtifactSchema>;
+export type Settings = z.infer<typeof SettingsSchema>;
+export type ModelCapability = z.infer<typeof ModelCapabilitySchema>;
+export type EdaCapability = z.infer<typeof EdaCapabilitySchema>;
+export type Capabilities = z.infer<typeof CapabilitiesSchema>;
+export * from './research.js';
