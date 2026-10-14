@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { zipSync, strToU8 } from 'fflate';
 import { createApp } from '../apps/server/src/app.ts';
-import { unpackSchematic } from '../apps/server/src/schematics.ts';
+import { unpackSchematic, svgWithoutGrid } from '../apps/server/src/schematics.ts';
 import type { EdaContext } from '@harderagent/contracts';
 import type { SchematicExport, SchematicProvider } from '@harderagent/eda-adapter';
 
@@ -19,6 +19,38 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" vi
 const exported: SchematicExport = { sessionId, context, fileName: 'fixture.zip', focusRestored: true, exportedPages: context.pages, base64: Buffer.from(zipSync({ 'SCH_fixture_1-power_2026-10-14.svg': strToU8(svg), 'SCH_fixture_2-sensor_2026-10-14.svg': strToU8(svg), 'notes.txt': strToU8('not an SVG') })).toString('base64') };
 const provider: SchematicProvider = { context: async () => context, capture: async () => exported };
 const defaults = { modelBaseUrl: 'https://api.openai.com/v1', modelName: '', cliPath: '' };
+
+test('clean SVG view removes the JLCEDA background grid and preserves all circuit and annotation objects', () => {
+  const defs = '<defs><pattern id="gridPattern"><g id="gridCell"><path d="M0 0L10 0"/></g></pattern><pattern id="hatchPattern"/></defs>';
+  const background = '<rect x="-10" y="-10" width="420" height="220" fill="url(#gridPattern)" stroke="none"/>';
+  const content = '<path id="wire1" d="M10 10L390 190"/><text x="20" y="20">R1 10k</text><rect x="0" y="0" width="40" height="20" fill="url(#gridPattern)" stroke="none"/><rect id="component1" x="0" y="0" width="400" height="200" fill="url(#gridPattern)" stroke="none"/><rect x="0" y="0" width="400" height="200" fill="url(#hatchPattern)" stroke="none"/>';
+  const wrap = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">${inner}</svg>`;
+  assert.equal(svgWithoutGrid(wrap(defs + background + content)), wrap(defs + content));
+  assert.equal(svgWithoutGrid(svg), svg);
+});
+
+test('clean SVG preview and download preserve the original stored host export', async t => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'harder-clean-svg-'));
+  const background = '<rect x="0" y="0" width="400" height="200" fill="url(#gridPattern)" stroke="none"/>';
+  const original = svg.replace('<path', '<defs><pattern id="gridPattern"/></defs>' + background + '<path');
+  const cleanProvider: SchematicProvider = { context: async () => context, capture: async () => ({ ...exported, fileName: 'one.svg', exportedPages: [context.pages[0]], base64: Buffer.from(original).toString('base64') }) };
+  const c = await createApp({ dataDir, settings: defaults, schematicProvider: cleanProvider });
+  t.after(async () => { await c.app.close(); await rm(dataDir, { recursive: true, force: true }); });
+  const project = c.store.createProject('Clean SVG fixture');
+  const snapshot = await c.schematics.capture(project.id, { baseRevision: 0, sessionId, hostProjectUuid, pageUuid: firstPage });
+  const id = snapshot.pages[0].artifactId;
+  const route = `/api/projects/${project.id}/schematic/svg/${id}`;
+  const preview = await c.app.inject(`${route}?view=clean-v1`);
+  assert.equal(preview.statusCode, 200); assert.equal(preview.body, original.replace(background, ''));
+  const download = await c.app.inject(`${route}?view=clean-v1&download=1`);
+  assert.equal(download.body, preview.body); assert.match(download.headers['content-disposition']!, /-clean.svg/);
+  assert.equal((await c.app.inject(route)).body, original);
+  assert.equal((await c.app.inject(`/api/projects/${project.id}/artifacts/${id}`)).body, original);
+  assert.equal((await c.app.inject(`${route}?view=unknown`)).statusCode, 400);
+  const metadata = c.store.artifact(project.id, id);
+  assert.equal(await readFile(join(dataDir, 'artifacts', metadata.file), 'utf8'), original);
+  assert.equal(metadata.metadata.size, Buffer.byteLength(original));
+});
 
 test('SVG snapshots unpack multi-page exports, persist and remain isolated from other projects', async t => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harder-schematic-'));

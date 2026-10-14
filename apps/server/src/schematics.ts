@@ -6,6 +6,22 @@ import { SchematicSnapshotSchema, type CaptureSchematic, type SchematicSnapshot 
 import type { SchematicProvider, SchematicExport } from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 
+// Presentation only: retain the original host export and all circuit objects.
+// JLCEDA exports a viewport-covering rect filled with its named grid pattern.
+export function svgWithoutGrid(svg: string): string {
+  const attribute = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`))?.[2];
+  const root = svg.match(/<svg\b[^>]*>/)?.[0];
+  const box = root && attribute(root, 'viewBox')?.trim().split(/[\s,]+/).map(Number);
+  if (!box || box.length !== 4 || box.some(v => !Number.isFinite(v)) || box[2] <= 0 || box[3] <= 0) return svg;
+  if (!/<pattern\b[^>]*\sid\s*=\s*(["'])gridPattern\1/.test(svg)) return svg;
+  return svg.replace(/<rect\b[^>]*\/\s*>/g, tag => {
+    if (attribute(tag, 'fill') !== 'url(#gridPattern)' || attribute(tag, 'stroke') !== 'none' || attribute(tag, 'id') || attribute(tag, 'transform')) return tag;
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(name => Number(attribute(tag, name) ?? NaN));
+    if (![x, y, width, height].every(Number.isFinite)) return tag;
+    return x <= box[0] && y <= box[1] && x + width >= box[0] + box[2] && y + height >= box[1] + box[3] ? '' : tag;
+  });
+}
+
 export function unpackSchematic(exported: SchematicExport) {
   const data = Buffer.from(exported.base64, 'base64');
   if (!data.length || data.length > 16_000_000) throw new AppError(502, 'invalid_export', '图纸导出为空或超过大小限制');

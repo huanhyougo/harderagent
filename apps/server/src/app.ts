@@ -15,7 +15,7 @@ import { converse, probeModel, ModelError, redact } from '@harderagent/agent';
 import { inspectEda, createEdaPartsProvider, createSchematicProvider, LibraryError, type PartsProvider, type SchematicProvider } from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 import { ResearchEngine } from './research.js';
-import { Schematics } from './schematics.js';
+import { Schematics, svgWithoutGrid } from './schematics.js';
 import type { Evidence } from '@harderagent/contracts';
 
 export type AppOptions = {
@@ -216,6 +216,7 @@ export async function createApp(options: AppOptions) {
   app.get('/api/projects/:id/schematic', async request => schematics.state(paramsId(request.params, 'id')));
   app.post('/api/projects/:id/schematic', async (request, reply) => reply.code(201).send(await schematics.capture(paramsId(request.params, 'id'), CaptureSchematicSchema.parse(request.body))));
   app.get('/api/projects/:id/schematic/svg/:artifactId', async (request, reply) => {
+    const query = z.object({ view: z.enum(['original', 'clean-v1']).default('original'), download: z.literal('1').optional() }).strict().parse(request.query);
     const { metadata, file } = store.artifact(paramsId(request.params, 'id'), paramsId(request.params, 'artifactId'));
     if (metadata.kind !== 'schematic-svg' || metadata.source !== 'eda') throw new AppError(404, 'not_schematic', '此文件不是嘉立创图纸');
     const root = resolve(options.dataDir, 'artifacts'), target = resolve(root, file), rel = relative(root, target);
@@ -223,7 +224,9 @@ export async function createApp(options: AppOptions) {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox");
     reply.header('Cache-Control', 'private, max-age=31536000, immutable');
-    return reply.type('image/svg+xml').send(await readFile(target));
+    if (query.download) reply.header('Content-Disposition', `attachment; filename="${metadata.name.replace(/\.svg$/, query.view === 'clean-v1' ? '-clean.svg' : '.svg')}"`);
+    const svg = await readFile(target);
+    return reply.type('image/svg+xml').send(query.view === 'clean-v1' ? svgWithoutGrid(svg.toString('utf8')) : svg);
   });
   app.post('/api/projects/:id/research', async (request, reply) => {
     const input = StartResearchSchema.parse(request.body);

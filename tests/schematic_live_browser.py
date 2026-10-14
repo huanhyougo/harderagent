@@ -40,6 +40,7 @@ def check(url):
             page.get_by_role('button', name='读取所选图页', exact=True).click()
             expect(page.locator('.schematic-source-picker')).to_have_count(0, timeout=45000)
             expect(page.locator('.schematic-svg')).to_be_visible()
+            assert page.locator('.drawing-canvas').evaluate('(canvas) => getComputedStyle(canvas).backgroundImage') == 'none'
             page.wait_for_function('() => { const image = document.querySelector(".schematic-svg"); return image && image.complete && image.naturalWidth > 0; }')
             expect(page.locator('.schematic-loading')).to_have_count(0)
             expect(page.locator('.canvas-footer')).to_contain_text('实际图纸 · 网络与封装尚未检查')
@@ -60,7 +61,7 @@ def check(url):
         select = page.get_by_label('预览图页', exact=True)
         for sheet in snapshot['pages']:
             select.select_option(sheet['artifactId'])
-            page.wait_for_function('(id) => { const image=document.querySelector(".schematic-svg"); return image && image.src.endsWith(id) && image.complete && image.naturalWidth>0; }', arg=sheet['artifactId'])
+            page.wait_for_function('(id) => { const image=document.querySelector(".schematic-svg"); return image && new URL(image.src).pathname.endsWith(id) && image.complete && image.naturalWidth>0; }', arg=sheet['artifactId'])
             expect(page.locator('.schematic-loading')).to_have_count(0)
         print('PASS: every live exported sheet loads, page binding and selection match')
         page.get_by_role('button', name='放大预览').click()
