@@ -9,3 +9,4 @@ await build({
 });
 await copyFile('packages/eda-adapter/src/inspect-version.ps1', 'apps/server/dist/inspect-version.ps1');
 await copyFile('packages/eda-adapter/src/library-read.js', 'apps/server/dist/library-read.js');
+await copyFile('packages/eda-adapter/src/schematic-read.js', 'apps/server/dist/schematic-read.js');

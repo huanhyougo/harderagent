@@ -9,17 +9,20 @@ import {
   Id, CreateProjectSchema, SubmitMessageSchema, SettingsSchema, type Settings,
   type ModelCapability, type EdaCapability, type RunEvent,
   StartResearchSchema, SearchPartsSchema, SelectCandidateSchema, ConfirmSelectionSchema, CandidateSchema,
+  CaptureSchematicSchema,
 } from '@harderagent/contracts';
 import { converse, probeModel, ModelError, redact } from '@harderagent/agent';
-import { inspectEda, createEdaPartsProvider, LibraryError, type PartsProvider } from '@harderagent/eda-adapter';
+import { inspectEda, createEdaPartsProvider, createSchematicProvider, LibraryError, type PartsProvider, type SchematicProvider } from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 import { ResearchEngine } from './research.js';
+import { Schematics } from './schematics.js';
 import type { Evidence } from '@harderagent/contracts';
 
 export type AppOptions = {
   dataDir: string; apiKey?: string; settings: Settings; webRoot?: string;
   edaProbe?: (path: string) => Promise<EdaCapability>; modelTimeoutMs?: number;
   partsProvider?: PartsProvider; readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>; researchSource?: 'live' | 'test';
+  schematicProvider?: SchematicProvider;
 };
 export async function createApp(options: AppOptions) {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
@@ -31,6 +34,7 @@ export async function createApp(options: AppOptions) {
     throw new Error('Service credentials must not appear in public settings');
   }
   const research = new ResearchEngine(store, { apiKey: key, parts: options.partsProvider ?? createEdaPartsProvider(() => store.settings().cliPath), timeoutMs: options.modelTimeoutMs, readSource: options.readSource, source: options.researchSource });
+  const schematics = new Schematics(store, options.schematicProvider ?? createSchematicProvider(() => store.settings().cliPath), resolve(options.dataDir));
   const jobs = new Map<string, { controller: AbortController; promise: Promise<void> }>();
   const streams = new Set<ServerResponse>();
   let shuttingDown = false;
@@ -188,7 +192,7 @@ export async function createApp(options: AppOptions) {
   app.post('/api/projects/:id/exports', async (request, reply) => {
     const id = paramsId(request.params, 'id');
     const detail = store.detail(id), artifactId = randomUUID();
-    const payload = JSON.stringify({ format: 'harderagent-project-v1', exportedAt: new Date().toISOString(), phase: 'P2', integration: { eda: 'unverified', research: 'proposal_only', checks: 'not_executed' }, ...detail, research: research.state(id) }, null, 2);
+    const payload = JSON.stringify({ format: 'harderagent-project-v1', exportedAt: new Date().toISOString(), phase: 'P2', integration: { eda: store.schematic(id) ? 'svg_read_only' : 'unverified', research: 'proposal_only', checks: 'not_executed' }, ...detail, research: research.state(id), schematic: schematics.state(id) }, null, 2);
     const directory = resolve(options.dataDir, 'artifacts');
     await mkdir(directory, { recursive: true });
     const file = `${artifactId}.json`;
@@ -207,6 +211,19 @@ export async function createApp(options: AppOptions) {
     return reply.type(metadata.mediaType).send(content);
   });
   app.get('/api/projects/:id/research', async request => research.state(paramsId(request.params, 'id')));
+  app.get('/api/eda/schematic-context', async () => schematics.context());
+  app.get('/api/projects/:id/schematic', async request => schematics.state(paramsId(request.params, 'id')));
+  app.post('/api/projects/:id/schematic', async (request, reply) => reply.code(201).send(await schematics.capture(paramsId(request.params, 'id'), CaptureSchematicSchema.parse(request.body))));
+  app.get('/api/projects/:id/schematic/svg/:artifactId', async (request, reply) => {
+    const { metadata, file } = store.artifact(paramsId(request.params, 'id'), paramsId(request.params, 'artifactId'));
+    if (metadata.kind !== 'schematic-svg' || metadata.source !== 'eda') throw new AppError(404, 'not_schematic', '此文件不是嘉立创图纸');
+    const root = resolve(options.dataDir, 'artifacts'), target = resolve(root, file), rel = relative(root, target);
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new AppError(403, 'invalid_artifact', '文件位置不被允许');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox");
+    reply.header('Cache-Control', 'private, max-age=31536000, immutable');
+    return reply.type('image/svg+xml').send(await readFile(target));
+  });
   app.post('/api/projects/:id/research', async (request, reply) => {
     const input = StartResearchSchema.parse(request.body);
     const plan = input.plan ? StartResearchSchema.shape.plan.parse(JSON.parse(redact(JSON.stringify(input.plan), key))) : undefined;
@@ -232,8 +249,9 @@ export async function createApp(options: AppOptions) {
     for (const stream of streams) stream.end();
     for (const job of jobs.values()) job.controller.abort();
     await research.close();
+    await schematics.close();
     await Promise.allSettled([...jobs.values()].map(job => job.promise));
   });
   app.addHook('onClose', async () => { store.close(); });
-  return { app, store, research };
+  return { app, store, research, schematics };
 }

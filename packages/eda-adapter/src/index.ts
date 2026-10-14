@@ -6,6 +6,7 @@ import type { EdaCapability } from '@harderagent/contracts';
 
 const execFileAsync = promisify(execFile);
 export * from './parts.js';
+export * from './schematic.js';
 export function meetsMinimum(version: string, minimum = '4.1.60'): boolean {
   const a = version.split('.').map(Number), b = minimum.split('.').map(Number);
   for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return (a[i] ?? 0) > b[i]; }

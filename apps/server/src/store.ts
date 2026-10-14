@@ -7,6 +7,7 @@ import {
   ProjectSchema, MessageSchema, RunSchema, RunEventSchema, ArtifactSchema, SettingsSchema,
   type Project, type ProjectDetail, type Run, type RunEvent, type Settings, type Artifact,
   ResearchStateSchema, type ResearchState,
+  SchematicSnapshotSchema, type SchematicSnapshot,
 } from '@harderagent/contracts';
 
 export class AppError extends Error {
@@ -56,6 +57,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS research (projectId TEXT PRIMARY KEY REFERENCES projects(id), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS research_history (batchId TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS catalog (projectId TEXT NOT NULL REFERENCES projects(id), candidateId TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(projectId,candidateId));
+      CREATE TABLE IF NOT EXISTS schematic_snapshots (projectId TEXT PRIMARY KEY REFERENCES projects(id), value TEXT NOT NULL);
       PRAGMA user_version = 1;
     `);
     this.db.prepare('INSERT OR IGNORE INTO settings(id, value) VALUES (1, ?)').run(JSON.stringify(defaults));
@@ -182,4 +184,11 @@ export class Store {
   setStage(projectId: string, stage: Project['stage']) { this.db.prepare('UPDATE projects SET stage=?, updatedAt=? WHERE id=?').run(stage, now(), projectId); }
   saveCatalog(projectId: string, candidateId: string, value: unknown) { this.db.prepare('INSERT INTO catalog VALUES (?, ?, ?) ON CONFLICT(projectId,candidateId) DO UPDATE SET value=excluded.value').run(projectId, candidateId, JSON.stringify(value)); }
   catalog(projectId: string): unknown[] { return this.db.prepare('SELECT value FROM catalog WHERE projectId=?').all(projectId).map(r => JSON.parse(String(r.value))); }
+  schematic(projectId: string): SchematicSnapshot | null {
+    const row = this.db.prepare('SELECT value FROM schematic_snapshots WHERE projectId=?').get(projectId);
+    return row ? SchematicSnapshotSchema.parse(JSON.parse(String(row.value))) : null;
+  }
+  saveSchematic(snapshot: SchematicSnapshot) {
+    this.db.prepare('INSERT INTO schematic_snapshots VALUES (?, ?) ON CONFLICT(projectId) DO UPDATE SET value=excluded.value').run(snapshot.projectId, JSON.stringify(SchematicSnapshotSchema.parse(snapshot)));
+  }
 }

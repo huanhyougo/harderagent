@@ -72,3 +72,4 @@ export type ModelCapability = z.infer<typeof ModelCapabilitySchema>;
 export type EdaCapability = z.infer<typeof EdaCapabilitySchema>;
 export type Capabilities = z.infer<typeof CapabilitiesSchema>;
 export * from './research.js';
+export * from './schematic.js';

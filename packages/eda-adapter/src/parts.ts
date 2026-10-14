@@ -12,14 +12,14 @@ const Row = z.object({ uuid: Uuid, libraryUuid: Uuid, name: z.string(), descript
 
 // One global queue for the CLI bridge, including all read-only module searches.
 let queue: Promise<unknown> = Promise.resolve();
-async function cli(executable: string, args: string[]): Promise<unknown> {
+export async function cli(executable: string, args: string[], maxBuffer = 2_000_000): Promise<unknown> {
   const next = queue.catch(() => {}).then(async () => {
     try {
-      const { stdout } = await execute(executable, args, { timeout: 30000, windowsHide: true, maxBuffer: 2_000_000 });
+      const { stdout } = await execute(executable, args, { timeout: 30000, windowsHide: true, maxBuffer });
       const envelope = z.object({ ok: z.boolean(), value: z.unknown().optional() }).parse(JSON.parse(stdout.trim()));
       if (!envelope.ok) throw new Error('CLI error');
       return envelope.value;
-    } catch { throw new LibraryError('嘉立创只读库查询失败或超时，请确认客户端、库服务及外部交互权限'); }
+    } catch { throw new LibraryError('嘉立创读取失败或超时，请确认客户端、目标工程及外部交互权限'); }
   });
   queue = next;
   return next;
