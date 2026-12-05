@@ -11,6 +11,8 @@ import { Store } from '../apps/server/src/store.ts';
 import { probeModel, converse } from '@harderagent/agent';
 import { meetsMinimum } from '@harderagent/eda-adapter';
 import type { Settings, ProjectDetail } from '@harderagent/contracts';
+import { setRequirement } from './requirement-fixtures.ts';
+import { sendModel } from './model-stream-fixtures.ts';
 
 const defaults: Settings = { modelProtocol: 'openai', modelBaseUrl: 'https://api.openai.com/v1', modelName: '', cliPath: 'C:/test/client.exe' };
 const edaProbe = async (cliPath: string) => ({ cliPath, installed: true, version: '3.2.149', minimumVersion: '4.1.60', status: 'blocked' as const, checkedAt: new Date().toISOString(), reason: '测试替身：旧版本，未运行宿主' });
@@ -27,7 +29,8 @@ async function modelServer(t: TestContext, handler: (body: any, authorization: s
     for await (const chunk of request) data += chunk;
     const body = JSON.parse(data); requests.push(body);
     const payload = await handler(body, request.headers.authorization);
-    if (!response.destroyed) { response.writeHead(200, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(payload)); }
+    assert.equal(body.stream, true);
+    if (!response.destroyed) sendModel(response, payload);
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const port = (server.address() as { port: number }).port;
@@ -49,11 +52,13 @@ test('projects, messages, revisions, runs and exports persist; stale revisions a
   assert.equal(submitted.statusCode, 202);
   await eventually(() => store.run(submitted.json().runId).status === 'blocked');
   const detail = (await app.inject(`/api/projects/${project.id}`)).json();
-  assert.equal(detail.project.revision, 1);
-  assert.equal(detail.project.requirement, '使用 3.3 V，指定 I²C 接口');
-  assert.equal(detail.revisions.length, 2);
+  assert.equal(detail.project.revision, 0);
+  assert.equal(detail.project.requirement, '');
+  assert.equal(store.requirements.ledger(project.id).inputs[0].content, '使用 3.3 V，指定 I²C 接口');
+  assert.equal(detail.revisions.length, 1);
   assert.equal(detail.messages.length, 1);
   assert.match(detail.runs[0].reason, /API Key/);
+  setRequirement(store, project.id, '使用 3.3 V，指定 I²C 接口');
   assert.equal((await app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { content: '旧修改', baseRevision: 0 } })).statusCode, 409);
   const exported = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/exports`, payload: {} });
   assert.equal(exported.statusCode, 201);
@@ -98,10 +103,10 @@ test('interrupted runs become blocked for explicit recovery; cancellation preser
     const recovered = second.store.run(run.id);
     assert.equal(recovered.status, 'blocked'); assert.equal(recovered.recoveryRequired, true);
     assert.equal(second.store.detail(project.id).messages.length, 1);
-    assert.equal((await second.app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { content: '不能自动重跑', baseRevision: 1 } })).statusCode, 409);
+    assert.equal((await second.app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { content: '不能自动重跑', baseRevision: 0 } })).statusCode, 409);
     const cancelled = await second.app.inject({ method: 'POST', url: `/api/runs/${run.id}/cancel`, payload: {} });
     assert.equal(cancelled.json().status, 'cancelled');
-    assert.equal(second.store.project(project.id).requirement, '保留指定 MCU');
+    assert.equal(second.store.requirements.ledger(project.id).inputs[0].content, '保留指定 MCU');
     assert.equal(second.store.run(run.id).recoveryRequired, false);
   } finally { await second.app.close(); }
 });
@@ -176,7 +181,7 @@ test('cancelling an in-flight model request prevents an assistant message and pr
   await app.inject({ method: 'POST', url: `/api/runs/${id}/cancel`, payload: {} });
   await eventually(() => store.run(id).status === 'cancelled');
   assert.equal(store.detail(project.id).messages.length, 1);
-  assert.equal(store.project(project.id).requirement, '保留 3.3 V');
+  assert.equal(store.requirements.ledger(project.id).inputs[0].content, '保留 3.3 V');
 });
 
 test('manual resume completes a recovered current revision and refuses an obsolete revision', async t => {
@@ -187,6 +192,7 @@ test('manual resume completes a recovered current revision and refuses an obsole
   store.setState(run.id, 'blocked', '中断', true);
   assert.equal((await app.inject({ method: 'POST', url: `/api/runs/${run.id}/resume`, payload: {} })).statusCode, 200);
   await eventually(() => store.run(run.id).status === 'completed');
+  setRequirement(store, project.id, '需求 A');
   store.setState(run.id, 'blocked', '旧运行');
   store.submit(project.id, '需求 B', 1);
   assert.equal((await app.inject({ method: 'POST', url: `/api/runs/${run.id}/resume`, payload: {} })).statusCode, 409);
@@ -200,5 +206,5 @@ test('model tool loops have a finite budget and EDA version checks do not imply 
   let toolCalls = 0;
   await assert.rejects(converse({ settings: { ...defaults, modelBaseUrl: model.url, modelName: 'test-model' }, apiKey: 'test-only-key' }, store.detail(project.id), () => toolCalls++), /预算/);
   assert.equal(toolCalls, 4); assert.equal(model.requests.length, 4);
-  assert.equal(meetsMinimum('3.2.149'), false); assert.equal(meetsMinimum('4.1.60'), true); assert.equal(meetsMinimum('4.1.59'), false);
+  assert.equal(meetsMinimum('3.2.149'), false); assert.equal(meetsMinimum('4.1.60'), false); assert.equal(meetsMinimum('4.1.70'), true); assert.equal(meetsMinimum('4.1.69'), false);
 });

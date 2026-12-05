@@ -25,6 +25,7 @@ export class ResearchEngine {
     for (const project of store.projects()) {
       const state = store.research(project.id);
       if (!state) continue;
+      store.archiveDecisions(state);
       for (const task of state.tasks) if (['queued', 'running'].includes(task.status)) { task.status = 'blocked'; task.reason = '服务曾中断，需手动恢复；剩余预算保留'; }
       try {
         revalidateSelection(state, state.decisions.length ? validateAnswers(state, state.decisions.at(-1)!.answers) : []);
@@ -49,8 +50,9 @@ export class ResearchEngine {
   }
   start(projectId: string, revision: number, plan?: ResearchPlan, handoff?: { runId: string; answer: string }) {
     const project = this.store.project(projectId);
-    if (!project.requirement.trim()) throw new AppError(409, 'no_requirement', '请先保存工程需求');
-    if (plan) this.validateLocks(plan, project.requirement);
+    const context = this.store.requirements.researchContext(projectId);
+    if (!context.trim()) throw new AppError(409, 'no_requirement', '请先保存工程需求');
+    if (plan) this.validateLocks(plan, context, projectId);
     const state = this.store.createResearchRun(projectId, revision, run => {
       const initial: ResearchState = {
         batchId: randomUUID(), runId: run.id, projectId, revision, plan: plan ?? null, plannerRounds: 0, tasks: [], candidates: [], evidence: [], decisions: [],
@@ -63,14 +65,21 @@ export class ResearchEngine {
     this.enqueue(state);
     return state;
   }
-  private validateLocks(plan: ResearchPlan, requirement: string) {
+  private validateLocks(plan: ResearchPlan, requirement: string, projectId: string) {
     if (plan.modules.some(m => m.lockedMpns.some(mpn => !requirement.includes(mpn)))) throw new AppError(400, 'invalid_lock', '锁定型号必须出现在用户需求中');
-    const explicit = requirement.match(/\b(?:STM32[A-Z0-9]+|UCC\d+[A-Z0-9]*|TPS\d+[A-Z0-9]*|INA\d+[A-Z0-9]*)\b/g) ?? [];
+    const explicit = [...new Set([...(requirement.match(/\b(?:STM32[A-Z0-9]+|UCC\d+[A-Z0-9]*|TPS\d+[A-Z0-9]*|INA\d+[A-Z0-9]*)\b/g) ?? []),
+      ...this.store.requirements.ledger(projectId).snapshot.items.filter(i => i.category === 'part' && i.locked && typeof i.value === 'string').map(i => String(i.value))])];
     for (const mpn of explicit) if (!plan.modules.some(m => m.lockedMpns.includes(mpn))) throw new AppError(400, 'missing_lock', `分发计划必须保留用户型号 ${mpn}`);
   }
   private populateTasks(state: ResearchState, plan: ResearchPlan) {
     state.plan = ResearchPlanSchema.parse(plan);
-    state.tasks = plan.modules.map(module => ({ id: randomUUID(), module, status: 'queued', rounds: 0, reason: null, proposal: null, startedAt: null, updatedAt: time() }));
+    for (const q of state.plan.questions) q.id ??= randomUUID();
+    const items = this.store.requirements.ledger(state.projectId).snapshot.items;
+    for (const module of state.plan.modules) {
+      if (module.requirementItemIds?.some(id => !items.some(i => i.id === id))) throw new AppError(400, 'invalid_requirement_reference', '研究模块引用了不存在的需求项');
+      module.requirementItemIds = [...new Set([...(module.requirementItemIds ?? []), ...items.filter(i => !i.moduleKey || i.moduleKey === module.key).map(i => i.id)])];
+    }
+    state.tasks = state.plan.modules.map(module => ({ id: randomUUID(), module, status: 'queued', rounds: 0, reason: null, proposal: null, startedAt: null, updatedAt: time() }));
   }
   private enqueue(original: ResearchState) {
     const controller = new AbortController();
@@ -84,22 +93,55 @@ export class ResearchEngine {
           this.store.saveResearch(state); this.store.setState(runId, 'blocked', '未配置服务端模型凭据或模型名称；任务已保存，未调用模型'); return;
         }
         this.store.setState(runId, 'running');
-        const modelOptions = { settings: this.store.settings(), apiKey: this.options.apiKey, timeoutMs: this.options.timeoutMs, signal: controller.signal };
+        const runtime = this.store.requirements.context(runId);
+        const modelOptions = { settings: this.store.settings(), apiKey: this.options.apiKey, timeoutMs: this.options.timeoutMs, signal: controller.signal, runtime };
         if (!state.plan) {
-          const plan = await planResearch(modelOptions, this.store.project(projectId).requirement, () => {
+          const plan = await planResearch(modelOptions, runtime.requirementText, () => {
             const s = this.current(projectId, batchId);
             if (s.plannerRounds >= 20) throw new ModelError('planner_budget', '已达到20轮整合预算');
             s.plannerRounds++; this.store.saveResearch(s);
           });
           if (controller.signal.aborted) throw new ModelError('cancelled', '研究已取消');
           state = this.current(projectId, batchId);
-          this.validateLocks(plan, this.store.project(projectId).requirement);
+          this.validateLocks(plan, runtime.requirementText, projectId);
           this.populateTasks(state, plan); this.store.saveResearch(state);
           this.store.addEvent(runId, 'notice', { message: `分发 ${state.tasks.length} 个模块研究，最多3个并发`, tasks: state.tasks.map(t => ({ taskId: t.id, title: t.module.title })) });
         }
-        const ids = state.tasks.filter(t => ['queued', 'blocked'].includes(t.status) && !t.proposal).map(t => t.id);
-        await Promise.allSettled(ids.map(id => this.slot(() => this.workTask(projectId, batchId, id, controller.signal))));
+        while (!controller.signal.aborted) {
+          state = this.current(projectId, batchId);
+          const pending = state.tasks.filter(t => ['queued', 'blocked'].includes(t.status) && !t.proposal);
+          if (!pending.length) break;
+          const ready = pending.filter(t => t.module.dependencies.every(key => state.tasks.some(upstream => upstream.module.key === key && upstream.status === 'completed' && upstream.proposal)));
+          if (!ready.length) {
+            for (const task of pending) { task.status = 'blocked'; task.reason = '上游模块尚无有效提案，未调用模型；已有其他模块成果保留'; }
+            this.store.saveResearch(state); break;
+          }
+          await Promise.allSettled(ready.map(t => this.slot(() => this.workTask(projectId, batchId, t.id, controller.signal))));
+        }
+        for (let pass = 0; pass < 2 && !controller.signal.aborted; pass++) {
+          state = this.current(projectId, batchId); revalidateSelection(state);
+          const followups = state.tasks.filter(t => t.proposal?.conflicts.length && t.rounds < 12);
+          if (!followups.length || state.plannerRounds >= 20) break;
+          const scheduled = [];
+          for (const task of followups) {
+            if (state.plannerRounds >= 20) break;
+            state.plannerRounds++;
+            task.proposalHistory = [...(task.proposalHistory ?? []), structuredClone(task.proposal!)].slice(-3);
+            task.followupQuestions = task.proposal!.conflicts.slice(0, 20);
+            scheduled.push(task.id);
+          }
+          const before = scheduled.map(id => state.tasks.find(t => t.id === id)!.proposal!.conflicts.slice().sort().join('|')).join('\n');
+          this.store.saveResearch(state);
+          await Promise.allSettled(scheduled.map(id => this.slot(() => this.workTask(projectId, batchId, id, controller.signal))));
+          state = this.current(projectId, batchId); revalidateSelection(state);
+          const after = scheduled.map(id => state.tasks.find(t => t.id === id)!.proposal?.conflicts.slice().sort().join('|') ?? '').join('\n');
+          this.store.saveResearch(state);
+          if (before === after) break; // Repeating the same conflict must not reset budgets or erase prior proposals.
+        }
         state = this.current(projectId, batchId);
+        if (controller.signal.aborted) for (const task of state.tasks) if (!task.proposal && ['queued', 'blocked'].includes(task.status)) {
+          task.status = this.closing ? 'blocked' : 'cancelled'; task.reason = '后续任务已停止，已有成果保留';
+        }
         revalidateSelection(state);
         this.store.saveResearch(state);
         if (controller.signal.aborted) {
@@ -133,8 +175,10 @@ export class ResearchEngine {
         try { const candidates = await this.search(projectId, query); for (const c of candidates) allowed.add(c.id); this.mergeCandidates(projectId, batchId, candidates); }
         catch { this.store.addEvent(state.runId, 'notice', { taskId, message: '锁定型号库查询失败，子代理需提交明确缺项' }); }
       }
-      const input = await researchModule({ settings: this.store.settings(), apiKey: this.options.apiKey, timeoutMs: this.options.timeoutMs, signal }, {
-        requirement: this.store.project(projectId).requirement, revision: state.revision, task, plan: state.plan!,
+      const runtime = this.store.requirements.context(state.runId);
+      const input = await researchModule({ settings: this.store.settings(), apiKey: this.options.apiKey, timeoutMs: this.options.timeoutMs, signal, runtime }, {
+        requirement: runtime.requirementText, revision: state.revision, task, plan: state.plan!,
+        upstream: state.tasks.filter(t => task.module.dependencies.includes(t.module.key)).map(t => ({ moduleKey: t.module.key, revision: state.revision, proposal: t.proposal! })),
       }, async (name, args) => {
         if (signal.aborted) throw new Error('研究已停止');
         const s = this.current(projectId, batchId);
@@ -157,6 +201,7 @@ export class ResearchEngine {
       if (state.batchId !== batchId || state.stale) return;
       task = state.tasks.find(t => t.id === taskId)!;
       task.status = signal.aborted ? this.closing ? 'blocked' : 'cancelled' : 'failed';
+      if (task.proposal && !signal.aborted) task.status = 'completed';
       task.reason = error instanceof ModelError || error instanceof AppError ? this.hide(error.message) : '模块研究失败；其他模块成果继续保留'; task.updatedAt = time();
       this.store.saveResearch(state); this.store.addEvent(state.runId, 'notice', { taskId, status: task.status, reason: task.reason });
     }
@@ -196,6 +241,7 @@ export class ResearchEngine {
       const { url } = z.object({ url: z.string().url() }).strict().parse(raw);
       const evidence = await (this.options.readSource ?? readPublicSource)(url, signal);
       const safe = this.safe(evidence);
+      safe.taskId = taskId;
       const s = this.current(projectId, batchId); s.evidence.push(safe); this.store.saveResearch(s);
       evidenceIds.add(safe.id);
       return safe;
@@ -238,6 +284,10 @@ export class ResearchEngine {
   }
   confirm(projectId: string, input: z.infer<typeof ConfirmSelectionSchema>) {
     const state = this.current(projectId, input.batchId);
+    if (input.requestId) {
+      const replay = this.store.requirements.replay<{ accepted: boolean; state: ResearchState; reason: string }>(`decisions:${projectId}`, input.requestId, input);
+      if (replay) { if (!replay.accepted) throw new AppError(409, 'selection_conflict', replay.reason); return replay.state; }
+    }
     if (state.revision !== input.revision) throw new AppError(409, 'stale_revision', '确认属于旧需求修订');
     if (this.jobs.has(state.runId)) throw new AppError(409, 'research_active', '请等研究停止并完成跨模块检查后再集中确认');
     if (new Set(input.choices.map(c => c.taskId)).size !== state.tasks.length || input.choices.length !== state.tasks.length) throw new AppError(409, 'incomplete_selection', '请为全部模块选用候选器件后集中确认');
@@ -252,20 +302,21 @@ export class ResearchEngine {
       const conflict = state.tasks.flatMap(t => t.proposal?.conflicts ?? [])[0];
       if (conflict) throw new AppError(409, 'selection_conflict', `选型存在冲突：${conflict}`);
     } catch (error) {
-      this.store.saveResearch(state);
-      this.store.addEvent(state.runId, 'notice', { message: '确认未通过重新核验，旧确认已失效' });
+      this.store.commitSelection(state, input, input.requestId, null, error instanceof Error ? this.hide(error.message) : '确认未通过重新核验，旧确认已失效');
       throw error;
     }
-    state.decisions.push({ ...input, id: randomUUID(), createdAt: time() });
+    const decisionId = randomUUID();
+    state.decisions.push({ ...input, id: decisionId, createdAt: time() });
     for (const task of state.tasks) if (task.proposal) task.proposal.confirmed = true;
-    this.store.saveResearch(state); this.store.addEvent(state.runId, 'notice', { message: '用户已确认本修订的选型；封装映射、关键参数及实际电路仍待核验' }); return state;
+    return this.store.commitSelection(state, input, input.requestId, decisionId, '用户已确认本修订的选型意图；需求满足条件时同步记录基线，封装映射和实际电路仍待核验');
   }
   resume(runId: string) {
     const run = this.store.run(runId), state = this.current(run.projectId, this.store.research(run.projectId)?.batchId ?? '');
-    if (state.runId !== runId || run.status !== 'blocked' || this.jobs.has(runId)) throw new AppError(409, 'not_resumable', '此研究运行不能恢复或尚未停止');
+    if (state.runId !== runId || !['blocked', 'failed', 'completed', 'cancelled'].includes(run.status) || this.jobs.has(runId) || !state.tasks.some(t => !t.proposal && t.rounds < 12) && !!state.plan) throw new AppError(409, 'not_resumable', '此研究运行不能恢复或尚未停止');
+    this.store.requirements.context(runId);
     const other = this.store.detail(run.projectId).runs.find(r => r.id !== runId && (['queued', 'running', 'cancelling'].includes(r.status) || r.recoveryRequired));
     if (other) throw new AppError(409, 'run_active', '工程还有其他运行需要处理');
-    for (const t of state.tasks) if (t.status === 'blocked') t.status = 'queued';
+    for (const t of state.tasks) if (!t.proposal && t.rounds < 12) { t.status = 'queued'; t.reason = null; }
     this.store.saveResearch(state); this.store.setState(runId, 'queued', '用户请求继续剩余研究预算'); this.enqueue(state); return this.store.run(runId);
   }
   cancel(runId: string) {

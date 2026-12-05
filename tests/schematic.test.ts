@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { setRequirement } from './requirement-fixtures.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -95,7 +96,7 @@ test('mismatched targets, concurrent reads and revisions changed during capture 
   mode = 'delay';
   const delayed = c.schematics.capture(project.id, target);
   assert.throws(() => c.schematics.capture(project.id, target), /正在读取/);
-  c.store.submit(project.id, 'New requirement revision', 0);
+  setRequirement(c.store, project.id, 'New requirement revision');
   finish();
   await assert.rejects(delayed, /修订改变/);
   assert.equal(c.store.schematic(project.id)!.id, saved.id);

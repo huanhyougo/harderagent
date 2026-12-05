@@ -9,26 +9,37 @@ import {
   Id, CreateProjectSchema, SubmitMessageSchema, SettingsSchema, SettingsUpdateSchema, ModelListRequestSchema,
   type ModelCapability, type EdaCapability, type RunEvent,
   StartResearchSchema, SearchPartsSchema, SelectCandidateSchema, ConfirmSelectionSchema, CandidateSchema,
-  CaptureSchematicSchema,
+  CaptureSchematicSchema, PatchRequirementsSchema, UpdateDesignSettingsSchema, ApplyDesignConstraintsSchema, AnalyzeRequirementsSchema,
+  ImportPowerGraphSchema, ImportEdaPowerSchema, UpdatePowerGraphSchema, SaveSequenceSchema, SaveScenariosSchema,
+  StartPowerAnalysisSchema, StartOptimizationSchema, ApplyProposalSchema, PreviewEdaProposalSchema, UndoChangeSchema, ExportPowerSchema, SaveClosedLoopTemplateSchema,
+  ImportPowerGraphSchema as _ImportPowerGraphSchema, MeasurementImportSchema, EngineAvailabilitySchema,
 } from '@harderagent/contracts';
 import { converse, probeModel, listModels, ModelError } from '@harderagent/agent';
-import { inspectEda, createEdaPartsProvider, createSchematicProvider, LibraryError, type PartsProvider, type SchematicProvider } from '@harderagent/eda-adapter';
+import {
+  inspectEda, createEdaPartsProvider, createSchematicProvider, createPowerEdaProvider, createPowerEdaWritebackProvider, LibraryError,
+  type PartsProvider, type SchematicProvider, type PowerEdaProvider, type PowerEdaWritebackProvider,
+} from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 import { ResearchEngine } from './research.js';
 import { Schematics, svgWithoutGrid } from './schematics.js';
 import { Credentials } from './credentials.js';
+import { drawingPreflight, designMarkdown } from './preflight.js';
+import { PowerService } from './power/service.js';
 import type { Evidence } from '@harderagent/contracts';
 
 export type AppOptions = {
   dataDir: string; apiKey?: string; settings: z.input<typeof SettingsSchema>; webRoot?: string;
   edaProbe?: (path: string) => Promise<EdaCapability>; modelTimeoutMs?: number;
   partsProvider?: PartsProvider; readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>; researchSource?: 'live' | 'test';
-  schematicProvider?: SchematicProvider;
+  schematicProvider?: SchematicProvider; powerProvider?: PowerEdaProvider;
+  powerWritebackProvider?: PowerEdaWritebackProvider;
 };
 export async function createApp(options: AppOptions) {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
   const store = new Store(resolve(options.dataDir), SettingsSchema.parse(options.settings));
   store.recoverRuns();
+  store.recoverPowerAnalyses();
+  store.recoverPowerOptimizations();
   let credentials: Credentials;
   try { credentials = await Credentials.open(resolve(options.dataDir), SettingsSchema.parse(options.settings), options.apiKey); }
   catch (error) { store.close(); throw error; }
@@ -41,6 +52,8 @@ export async function createApp(options: AppOptions) {
   }
   const research = new ResearchEngine(store, { get apiKey() { return key(); }, hide, parts: options.partsProvider ?? createEdaPartsProvider(() => store.settings().cliPath), timeoutMs: options.modelTimeoutMs, readSource: options.readSource, source: options.researchSource });
   const schematics = new Schematics(store, options.schematicProvider ?? createSchematicProvider(() => store.settings().cliPath), resolve(options.dataDir));
+  const powerWritebackProvider = options.powerWritebackProvider ?? createPowerEdaWritebackProvider(() => store.settings().cliPath, { journalDir: resolve(options.dataDir, 'eda-writeback-journal') });
+  const power = new PowerService(store, options.powerProvider ?? createPowerEdaProvider(() => store.settings().cliPath), resolve(options.dataDir), powerWritebackProvider);
   const jobs = new Map<string, { controller: AbortController; promise: Promise<void> }>();
   const streams = new Set<ServerResponse>();
   let shuttingDown = false;
@@ -79,7 +92,11 @@ export async function createApp(options: AppOptions) {
     if (savingSettings && request.method !== 'GET') throw new AppError(409, 'settings_busy', '正在保存连接配置，请稍后重试');
   });
   app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof z.ZodError) return reply.code(400).send({ error: { code: 'invalid_input', message: '输入格式无效，请检查字段与长度' } });
+    if (error instanceof z.ZodError) {
+      const first = error.issues[0];
+      const path = first?.path.length ? `${first.path.join('.')}：` : '';
+      return reply.code(400).send({ error: { code: 'invalid_input', message: `输入格式无效：${path}${first?.message ?? '请检查字段与长度'}` } });
+    }
     if (error instanceof AppError) return reply.code(error.status).send({ error: { code: error.code, message: hide(error.message) } });
     if (error instanceof ModelError) return reply.code(502).send({ error: { code: error.code, message: hide(error.message) } });
     if (error instanceof LibraryError) return reply.code(503).send({ error: { code: 'library_unavailable', message: hide(error.message) } });
@@ -90,6 +107,7 @@ export async function createApp(options: AppOptions) {
   app.addHook('preSerialization', async (_request, _reply, payload) => JSON.parse(safeJson(payload)));
 
   function enqueue(id: string) {
+    if (jobs.has(id) || store.run(id).status !== 'queued') return;
     const controller = new AbortController();
     const promise = Promise.resolve().then(async () => {
       const run = store.run(id);
@@ -98,20 +116,39 @@ export async function createApp(options: AppOptions) {
       if (shuttingDown) { store.setState(id, 'blocked', '服务已停止，请手动恢复', true); return; }
       if (!key() || !store.settings().modelName) { store.setState(id, 'blocked', modelCapability().reason); return; }
       store.setState(id, 'running');
+      let responseId = '', partial = '', published = '', timer: ReturnType<typeof setTimeout> | undefined;
+      const flush = () => {
+        timer = undefined;
+        if (controller.signal.aborted || shuttingDown) return;
+        const visible = credentials.hidePartial(partial), text = visible.slice(published.length);
+        if (text) { store.addEvent(id, 'assistant_delta', { responseId, text }); published = visible; }
+      };
       try {
         const pendingResearch = store.runEvents(id).some(e => e.kind === 'tool' && e.payload.name === 'request_research' && e.payload.access === 'research_request');
-        const answer = await converse({ settings: store.settings(), apiKey: key(), signal: controller.signal, timeoutMs: options.modelTimeoutMs }, store.detail(run.projectId), name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : 'read_only' }), pendingResearch);
+        const context = store.requirements.context(id), detail = store.detail(run.projectId);
+        detail.messages = detail.messages.filter(m => context.messageIds.includes(m.id));
+        const answer = await converse({ settings: store.settings(), apiKey: key(), signal: controller.signal, timeoutMs: options.modelTimeoutMs, runtime: context,
+          onResponseStart: () => {
+            clearTimeout(timer); timer = undefined; partial = ''; published = ''; responseId = randomUUID();
+            store.addEvent(id, 'assistant_delta', { responseId, reset: true, text: '' });
+          },
+          onText: text => { partial += text; if (!timer) { timer = setTimeout(flush, 40); timer.unref(); } },
+          onToolIssue: ({ name, code, issues }) => store.addEvent(id, 'notice', JSON.parse(safeJson({ code: 'conversation_tool_rejected', name, error: code, issues }))),
+        }, detail, name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : name === 'propose_requirements' ? 'requirement_proposal' : 'read_only' }), pendingResearch, store.requirements.ledger(run.projectId));
+        clearTimeout(timer); flush();
         answer.content = hide(answer.content);
         if (shuttingDown) { store.setState(id, 'blocked', '服务曾中断，请核对后手动恢复', true); return; }
         if (controller.signal.aborted) { store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留'); return; }
         if (store.project(run.projectId).revision !== run.revision) { store.setState(id, 'blocked', '需求修订已变更，旧回复未写入'); return; }
-        if (answer.researchRequested) research.start(run.projectId, run.revision, undefined, { runId: id, answer: answer.content });
-        else { store.addAssistant(run, answer.content); store.setState(id, 'completed'); }
+        if (answer.analysis) store.requirements.applyAnalysis(run.projectId, id, JSON.parse(safeJson(answer.analysis)));
+        const currentRun = store.run(id);
+        if (answer.researchRequested) research.start(run.projectId, currentRun.revision, undefined, { runId: id, answer: answer.content });
+        else { store.addAssistant(currentRun, answer.content); store.setState(id, 'completed'); }
       } catch (error) {
         if (shuttingDown) store.setState(id, 'blocked', '服务曾中断；请核对后手动恢复', true);
         else if (controller.signal.aborted) store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留');
         else store.setState(id, 'failed', error instanceof ModelError ? hide(error.message) : '本次需求对话失败，已保存内容仍保留');
-      }
+      } finally { clearTimeout(timer); }
     }).finally(() => jobs.delete(id));
     jobs.set(id, { controller, promise });
   }
@@ -123,7 +160,20 @@ export async function createApp(options: AppOptions) {
   app.post('/api/projects/:id/messages', async (request, reply) => {
     settingsReady();
     const input = SubmitMessageSchema.parse(request.body);
-    const run = store.submit(paramsId(request.params, 'id'), hide(input.content), input.baseRevision);
+    const run = store.submit(paramsId(request.params, 'id'), hide(input.content), input.baseRevision, input.requestId);
+    const original = store.requirements.ledger(run.projectId).inputs.find(i => i.runId === run.id);
+    const currentResearch = research.state(run.projectId);
+    if (run.status === 'queued' && original?.classification === 'continue' && currentResearch && !currentResearch.stale && currentResearch.revision === run.revision) {
+      const remaining = currentResearch.tasks.some(t => !t.proposal && t.rounds < 12) || !currentResearch.plan;
+      if (remaining) {
+        try { store.requirements.context(currentResearch.runId); }
+        catch (error) { store.setState(run.id, 'blocked', error instanceof AppError ? error.message : '研究上下文无法恢复'); return reply.code(202).send({ runId: run.id, revision: run.revision }); }
+      }
+      store.addAssistant(run, remaining ? '已保留当前修订的模块成果，将继续剩余任务和预算。' : '当前修订的研究结果已保留，可继续查看方案或确认选型。');
+      store.setState(run.id, 'completed');
+      if (remaining) research.resume(currentResearch.runId);
+      return reply.code(202).send({ runId: run.id, revision: run.revision });
+    }
     enqueue(run.id);
     return reply.code(202).send({ runId: run.id, revision: run.revision });
   });
@@ -144,6 +194,7 @@ export async function createApp(options: AppOptions) {
     if (run.kind === 'research') return research.resume(id);
     if (run.status !== 'blocked') throw new AppError(409, 'not_resumable', '此运行不处于可恢复状态');
     if (store.project(run.projectId).revision !== run.revision) throw new AppError(409, 'stale_run', '此运行属于旧需求修订，请取消后提交新需求');
+    store.requirements.context(id);
     const other = store.detail(run.projectId).runs.find(r => r.id !== id && (['queued', 'running', 'cancelling'].includes(r.status) || r.recoveryRequired));
     if (other) throw new AppError(409, 'run_active', '工程还有其他运行需要处理');
     store.setState(id, 'queued', '用户已请求恢复需求对话');
@@ -174,13 +225,31 @@ export async function createApp(options: AppOptions) {
   });
 
   app.get('/api/settings', async () => ({ settings: store.settings(), keyConfigured: !!key() }));
+  app.get('/api/settings/design', async () => store.requirements.settings());
+  app.put('/api/settings/design', async request => {
+    const input = UpdateDesignSettingsSchema.parse(request.body);
+    if (safeJson(input) !== JSON.stringify(input)) throw new AppError(400, 'secret_in_settings', '设计规则不能包含服务端凭据');
+    return store.requirements.saveSettings(input);
+  });
+  app.get('/api/projects/:id/requirements', async request => store.requirements.ledger(paramsId(request.params, 'id')));
+  app.post('/api/projects/:id/requirements/analyze', async (request, reply) => {
+    const input = AnalyzeRequirementsSchema.parse(request.body);
+    const run = store.analyzeInput(paramsId(request.params, 'id'), input.inputId, input.baseRevision, input.requestId);
+    enqueue(run.id); return reply.code(202).send({ runId: run.id, revision: run.revision });
+  });
+  app.patch('/api/projects/:id/requirements', async request => {
+    const input = PatchRequirementsSchema.parse(JSON.parse(safeJson(PatchRequirementsSchema.parse(request.body))));
+    return store.requirements.patch(paramsId(request.params, 'id'), input);
+  });
+  app.post('/api/projects/:id/design-constraints/apply', async request => store.requirements.applyConstraints(paramsId(request.params, 'id'), ApplyDesignConstraintsSchema.parse(request.body)));
+  app.get('/api/projects/:id/drawing-preflight', async request => drawingPreflight(store, paramsId(request.params, 'id'), await edaCapability()));
   app.put('/api/settings', async request => {
     settingsReady();
     if (jobs.size || probingModel || research.busy) throw new AppError(409, 'settings_busy', '运行或连接测试进行中，请结束后再修改设置');
     const input = SettingsUpdateSchema.parse(request.body);
     const { apiKey, clearApiKey, ...settings } = input;
     const publicJson = JSON.stringify(settings);
-    if (safeJson(settings) !== publicJson || (apiKey && Object.values(settings).some(value => value.includes(apiKey)))) throw new AppError(400, 'secret_in_settings', '请将密钥填入独立的 API Key 栏');
+    if (safeJson(settings) !== publicJson || (apiKey && Object.values(settings).some(value => typeof value === 'string' && value.includes(apiKey)))) throw new AppError(400, 'secret_in_settings', '请将密钥填入独立的 API Key 栏');
     savingSettings = true;
     try {
       if (clearApiKey || apiKey) await credentials.save(settings, clearApiKey ? null : apiKey!);
@@ -220,7 +289,7 @@ export async function createApp(options: AppOptions) {
   app.post('/api/projects/:id/exports', async (request, reply) => {
     const id = paramsId(request.params, 'id');
     const detail = store.detail(id), artifactId = randomUUID();
-    const payload = safeJson({ format: 'harderagent-project-v1', exportedAt: new Date().toISOString(), phase: 'P2', integration: { eda: store.schematic(id) ? 'svg_read_only' : 'unverified', research: 'proposal_only', checks: 'not_executed' }, ...detail, research: research.state(id), schematic: schematics.state(id) }, 2);
+    const payload = safeJson({ format: 'harderagent-project-v1', exportedAt: new Date().toISOString(), phase: 'P2', integration: { eda: store.schematic(id) ? 'svg_read_only' : 'unverified', research: 'proposal_only', checks: 'not_executed' }, ...detail, requirements: store.requirements.ledger(id), research: research.state(id), schematic: schematics.state(id) }, 2);
     const directory = resolve(options.dataDir, 'artifacts');
     await mkdir(directory, { recursive: true });
     const file = `${artifactId}.json`;
@@ -228,6 +297,24 @@ export async function createApp(options: AppOptions) {
     const artifact = { id: artifactId, projectId: id, revision: detail.project.revision, kind: 'project-json' as const, name: `project-r${detail.project.revision}.json`, mediaType: 'application/json', size: Buffer.byteLength(payload), source: 'local' as const, createdAt: new Date().toISOString() };
     store.addArtifact(artifact, file);
     return reply.code(201).send(artifact);
+  });
+  app.post('/api/projects/:id/design-exports', async (request, reply) => {
+    z.object({}).strict().parse(request.body);
+    const projectId = paramsId(request.params, 'id'), eda = await edaCapability(), exportedAt = new Date().toISOString(), exportSnapshotId = randomUUID();
+    const bundle = { format: 'harderagent-design-v1', exportedAt, exportSnapshotId, project: store.project(projectId),
+      requirements: store.requirements.ledger(projectId), research: research.state(projectId), preflight: drawingPreflight(store, projectId, eda) };
+    const safeBundle = JSON.parse(safeJson(bundle)) as typeof bundle;
+    const directory = resolve(options.dataDir, 'artifacts'); await mkdir(directory, { recursive: true });
+    const entries = [];
+    for (const [extension, mediaType, payload] of [['json', 'application/json', JSON.stringify(safeBundle, null, 2)], ['md', 'text/markdown; charset=utf-8', designMarkdown(safeBundle)]]) {
+      const id = randomUUID(), file = `${id}.${extension}`;
+      await writeFile(join(directory, file), payload!, 'utf8');
+      const artifact = { id, projectId, revision: bundle.project.revision, kind: extension === 'json' ? 'design-json' as const : 'design-markdown' as const,
+        name: `design-r${bundle.project.revision}-${exportSnapshotId.slice(0, 8)}.${extension}`, mediaType: mediaType!, size: Buffer.byteLength(payload!), source: 'local' as const, createdAt: exportedAt };
+      entries.push({ artifact, file });
+    }
+    store.addArtifacts(entries);
+    return reply.code(201).send({ exportSnapshotId, artifacts: entries.map(entry => entry.artifact) });
   });
   app.get('/api/projects/:id/artifacts/:artifactId', async (request, reply) => {
     const { metadata, file } = store.artifact(paramsId(request.params, 'id'), paramsId(request.params, 'artifactId'));
@@ -269,6 +356,123 @@ export async function createApp(options: AppOptions) {
     return research.confirm(paramsId(request.params, 'id'), ConfirmSelectionSchema.parse(JSON.parse(safeJson(input))));
   });
 
+  app.get('/api/projects/:id/power', async request => power.workspace(paramsId(request.params, 'id')));
+  app.get('/api/power/engines', async request => {
+    const query = z.object({ force: z.enum(['0', '1']).optional() }).strict().parse(request.query);
+    return power.engineStatus(query.force === '1');
+  });
+  app.post('/api/power/engines/check', async request => { z.object({}).strict().parse(request.body); return power.engineStatus(true); });
+  app.get('/api/eda/power-context', async () => power.edaContext());
+  app.post('/api/projects/:id/power/import', { bodyLimit: 8_000_000 }, async (request, reply) => {
+    const input = ImportPowerGraphSchema.parse(JSON.parse(safeJson(request.body)));
+    const design = await power.importSnapshot(paramsId(request.params, 'id'), input.baseRevision, input.template, input.snapshot, input.mergeIntoExisting);
+    return reply.code(201).send(design);
+  });
+  app.post('/api/projects/:id/power/import-eda', { bodyLimit: 2_000_000 }, async (request, reply) => {
+    const input = ImportEdaPowerSchema.parse(JSON.parse(safeJson(request.body)));
+    const design = await power.importEda(paramsId(request.params, 'id'), input);
+    return reply.code(201).send(design);
+  });
+  app.put('/api/projects/:id/power/graph', { bodyLimit: 8_000_000 }, async request => {
+    const input = UpdatePowerGraphSchema.parse(JSON.parse(safeJson(request.body)));
+    return power.saveGraph(paramsId(request.params, 'id'), input);
+  });
+  app.put('/api/projects/:id/power/sequence', { bodyLimit: 2_000_000 }, async request => {
+    const input = SaveSequenceSchema.parse(JSON.parse(safeJson(request.body)));
+    return power.saveSequence(paramsId(request.params, 'id'), input);
+  });
+  app.put('/api/projects/:id/power/scenarios', { bodyLimit: 2_000_000 }, async request => {
+    const input = SaveScenariosSchema.parse(JSON.parse(safeJson(request.body)));
+    return power.saveScenarios(paramsId(request.params, 'id'), input);
+  });
+  app.get('/api/projects/:id/power/closed-loop-templates', async request => power.closedLoopTemplates(paramsId(request.params, 'id')));
+  app.put('/api/projects/:id/power/closed-loop-templates', async (request, reply) => {
+    const input = SaveClosedLoopTemplateSchema.parse(request.body);
+    return reply.code(200).send(power.saveClosedLoopTemplate(paramsId(request.params, 'id'), input));
+  });
+  app.post('/api/projects/:id/power/analyses', async (request, reply) => {
+    const input = StartPowerAnalysisSchema.parse(request.body);
+    return reply.code(202).send(power.startAnalysis(paramsId(request.params, 'id'), input));
+  });
+  app.get('/api/projects/:id/power/analyses/:analysisId', async request => power.workspace(paramsId(request.params, 'id')).then(workspace => {
+    const run = workspace.analyses.find(item => item.id === paramsId(request.params, 'analysisId'));
+    if (!run) throw new AppError(404, 'power_analysis_missing', '该工程中未找到电源分析');
+    return run;
+  }));
+  app.post('/api/projects/:id/power/analyses/:analysisId/cancel', async request => power.cancelAnalysis(paramsId(request.params, 'id'), paramsId(request.params, 'analysisId')));
+  app.get('/api/projects/:id/power/analyses/:analysisId/artifact', async (request, reply) => {
+    const query = z.object({ path: z.string().min(1).max(300) }).strict().parse(request.query);
+    const artifact = await power.engineArtifact(paramsId(request.params, 'id'), paramsId(request.params, 'analysisId'), query.path);
+    reply.header('Content-Disposition', `attachment; filename="${artifact.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    return reply.type('text/plain; charset=utf-8').send(artifact.content);
+  });
+  app.post('/api/projects/:id/power/optimizations', async (request, reply) => {
+    const input = StartOptimizationSchema.parse(request.body);
+    const run = power.optimize(paramsId(request.params, 'id'), input);
+    return reply.code(['queued', 'running', 'cancelling'].includes(run.status) ? 202 : 200).send(run);
+  });
+  app.get('/api/projects/:id/power/optimizations/:optimizationId', async request => {
+    const workspace = await power.workspace(paramsId(request.params, 'id'));
+    const run = workspace.optimizationRuns.find(item => item.id === paramsId(request.params, 'optimizationId'));
+    if (!run) throw new AppError(404, 'power_proposal_missing', '该工程中未找到优化运行');
+    return run;
+  });
+  app.post('/api/projects/:id/power/optimizations/:optimizationId/cancel', async request => power.cancelOptimization(paramsId(request.params, 'id'), paramsId(request.params, 'optimizationId')));
+  app.get('/api/projects/:id/power/optimizations/:optimizationId/artifact', async (request, reply) => {
+    const query = z.object({ path: z.string().min(1).max(1000) }).strict().parse(request.query);
+    const artifact = await power.optimizationArtifact(paramsId(request.params, 'id'), paramsId(request.params, 'optimizationId'), query.path);
+    reply.header('Content-Disposition', `attachment; filename="${artifact.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    return reply.type('application/octet-stream').send(artifact.content);
+  });
+  app.get('/api/projects/:id/power/optimizations/:optimizationId/events', async request => {
+    const query = z.object({ after: z.coerce.number().int().nonnegative().default(0) }).strict().parse(request.query);
+    return power.optimizationEvents(paramsId(request.params, 'id'), paramsId(request.params, 'optimizationId'), query.after);
+  });
+  app.get('/api/projects/:id/power/optimizations/:optimizationId/sse', async (request, reply) => {
+    const projectId = paramsId(request.params, 'id'), id = paramsId(request.params, 'optimizationId');
+    power.optimizationEvents(projectId, id);
+    reply.hijack();
+    const response = reply.raw as ServerResponse;
+    response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    let closed = false;
+    const send = (event: unknown) => { if (!closed) response.write(`data: ${JSON.stringify(event)}\n\n`); };
+    for (const event of power.optimizationEvents(projectId, id, 0)) send(event);
+    const listener = (event: unknown) => send(event);
+    store.events.on(`power-opt:${id}`, listener);
+    const timer = setInterval(() => { const run = store.optimization(projectId, id); if (['completed', 'failed', 'cancelled', 'interrupted'].includes(run.status)) { send({ type: 'state', status: run.status, final: true }); cleanup(); } }, 1000);
+    const cleanup = () => { if (closed) return; closed = true; clearInterval(timer); store.events.off(`power-opt:${id}`, listener); response.end(); };
+    request.raw.on('close', cleanup);
+  });
+  app.get('/api/projects/:id/power/closed-loop-artifact', async (request, reply) => {
+    const query = z.object({ analysisId: Id, path: z.string().min(1).max(1000) }).strict().parse(request.query);
+    const artifact = await power.closedLoopArtifact(paramsId(request.params, 'id'), query.analysisId, query.path);
+    reply.header('Content-Disposition', `attachment; filename="${artifact.name.replace(/[^A-Za-z0-9._-]/g, '_')}"`);
+    reply.header('X-Content-Type-Options', 'nosniff');
+    return reply.type('application/octet-stream').send(artifact.content);
+  });
+  app.post('/api/projects/:id/power/apply/preview', { bodyLimit: 2_000_000 }, async (request, reply) => {
+    const input = PreviewEdaProposalSchema.parse(request.body);
+    return reply.code(200).send(await power.previewEdaProposal(paramsId(request.params, 'id'), input));
+  });
+  app.post('/api/projects/:id/power/apply', async (request, reply) => {
+    const input = ApplyProposalSchema.parse(request.body);
+    return reply.code(201).send(await power.applyProposal(paramsId(request.params, 'id'), input));
+  });
+  app.post('/api/projects/:id/power/undo', async request => {
+    const input = UndoChangeSchema.parse(request.body);
+    return power.undo(paramsId(request.params, 'id'), input);
+  });
+  app.post('/api/projects/:id/power/measurements', { bodyLimit: 6_000_000 }, async (request, reply) => {
+    const input = MeasurementImportSchema.parse(request.body);
+    return reply.code(201).send(await power.importMeasurement(paramsId(request.params, 'id'), { fileName: input.fileName, csvText: input.csvText, conditions: input.conditions }));
+  });
+  app.post('/api/projects/:id/power/exports', async (request, reply) => {
+    ExportPowerSchema.parse(request.body);
+    return reply.code(201).send(await power.export(paramsId(request.params, 'id')));
+  });
+
   if (options.webRoot) {
     try {
       await access(join(options.webRoot, 'index.html'));
@@ -282,8 +486,9 @@ export async function createApp(options: AppOptions) {
     for (const job of jobs.values()) job.controller.abort();
     await research.close();
     await schematics.close();
+    await power.close();
     await Promise.allSettled([...jobs.values()].map(job => job.promise));
   });
   app.addHook('onClose', async () => { store.close(); });
-  return { app, store, research, schematics };
+  return { app, store, research, schematics, power };
 }

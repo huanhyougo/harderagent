@@ -10,6 +10,8 @@ import { randomUUID } from 'node:crypto';
 import { ResearchPlanSchema, type Evidence } from '@harderagent/contracts';
 import { assertPublicUrl, isPrivateAddress } from '../apps/server/src/sources.ts';
 import { samplePlan, sampleAnswers, testParts, modelReply, call } from './research-fixtures.ts';
+import { setRequirement } from './requirement-fixtures.ts';
+import { sendModel } from './model-stream-fixtures.ts';
 
 async function setup(t: TestContext, handler: (body: any) => unknown = modelReply, key = 'test-only-key', readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>) {
   let inFlight = 0, maxInFlight = 0;
@@ -19,7 +21,8 @@ async function setup(t: TestContext, handler: (body: any) => unknown = modelRepl
     const body = JSON.parse(raw); requests.push(body); inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
     await new Promise(resolve => setTimeout(resolve, 30));
     const payload = await handler(body); inFlight--;
-    if (!res.destroyed) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(payload)); }
+    assert.equal(body.stream, true);
+    if (!res.destroyed) sendModel(res, payload);
   });
   model.listen(0, '127.0.0.1'); await once(model, 'listening');
   const port = (model.address() as { port: number }).port;
@@ -29,8 +32,7 @@ async function setup(t: TestContext, handler: (body: any) => unknown = modelRepl
   const cleanupApps = [context.app];
   t.after(async () => { for (const app of [...cleanupApps].reverse()) await app.close(); model.closeAllConnections(); await new Promise<void>(r => model.close(() => r())); await rm(dataDir, { recursive: true, force: true }); });
   const project = context.store.createProject('子代理验证');
-  const requirement = context.store.submit(project.id, '用户指定 STM32G474RET6，3.3 V，I²C 温度采集，UART 输出。', 0);
-  context.store.setState(requirement.id, 'cancelled');
+  setRequirement(context.store, project.id, '用户指定 STM32G474RET6，3.3 V，I²C 温度采集，UART 输出。');
   return { ...context, project, requests, options, cleanupApps, max: () => maxInFlight };
 }
 async function wait(fn: () => boolean) {
@@ -102,7 +104,7 @@ test('old decisions are rejected, locked MPN cannot be replaced; confirmation do
   assert.equal((await app.inject({ method: 'POST', url: `/api/projects/${project.id}/decisions`, payload: confirmation })).statusCode, 200);
   assert.ok(research.state(project.id)!.tasks.every(t => t.proposal?.confirmed));
   assert.ok(research.state(project.id)!.candidates.every(c => c.library.mapping === 'unverified'));
-  store.submit(project.id, '供电改为不同范围', 1);
+  setRequirement(store, project.id, '供电改为不同范围');
   assert.equal(research.state(project.id)!.stale, true);
   assert.equal((await app.inject({ method: 'POST', url: `/api/projects/${project.id}/decisions`, payload: confirmation })).statusCode, 409);
 });
@@ -183,7 +185,7 @@ test('immediate cancellation cannot become blocked and active cancellation stops
 
   const context = await setup(t, async body => { await new Promise(r => setTimeout(r, 80)); return modelReply(body); });
   const state = context.research.start(context.project.id, 1, samplePlan);
-  await wait(() => context.requests.length === 3);
+  await wait(() => context.requests.length === 2);
   assert.throws(() => context.research.confirm(context.project.id, { batchId: state.batchId, revision: 1, choices: [], answers: [] }), /研究停止/);
   const response = await context.app.inject({ method: 'POST', url: `/api/runs/${state.runId}/cancel`, payload: {} });
   assert.equal(response.statusCode, 200);
@@ -192,7 +194,7 @@ test('immediate cancellation cannot become blocked and active cancellation stops
   const final = context.research.state(context.project.id)!;
   assert.ok(final.tasks.every(t => t.status === 'cancelled' && !t.proposal));
   assert.ok(final.tasks.filter(t => t.rounds === 0).length >= 2);
-  assert.equal(context.requests.length, 3);
+  assert.equal(context.requests.length, 2);
 });
 
 test('restart preserves completed proposals and consumes remaining rounds instead of resetting budget', async t => {
@@ -308,11 +310,11 @@ test('chat hands off exactly one research batch and actually dispatches independ
   const conversationId = response.json().runId;
   await wait(() => !!research.state(project.id) && !research.busy);
   assert.equal(store.run(conversationId).status, 'completed');
-  const runs = store.detail(project.id).runs.filter(r => r.revision === 2);
+  const runs = store.detail(project.id).runs.filter(r => r.revision === 1);
   assert.equal(runs.filter(r => r.kind === 'research').length, 1);
   assert.equal(runs[0].kind, 'research');
   const state = research.state(project.id)!;
-  assert.equal(state.revision, 2); assert.equal(state.tasks.length, 5);
+  assert.equal(state.revision, 1); assert.equal(state.tasks.length, 5);
   assert.ok(state.tasks.every(t => t.proposal && !t.proposal.confirmed));
   assert.ok(max() <= 3);
   const taskIds = requests.filter(r => r.tools.some((t: any) => t.function.name === 'parts_search')).map(r => JSON.parse(r.messages[1].content).taskId);
@@ -344,7 +346,7 @@ test('failed atomic handoff rolls back conversation completion, reply and resear
   const { store, project } = await setup(t);
   const run = store.submit(project.id, '研究供电', 1);
   store.setState(run.id, 'running');
-  assert.throws(() => store.createResearchRun(project.id, 2, () => { throw new Error('storage fixture failure'); }, { runId: run.id, answer: '即将研究' }), /storage fixture/);
+  assert.throws(() => store.createResearchRun(project.id, 1, () => { throw new Error('storage fixture failure'); }, { runId: run.id, answer: '即将研究' }), /storage fixture/);
   assert.equal(store.run(run.id).status, 'running');
   assert.equal(store.detail(project.id).runs.filter(r => r.kind === 'research').length, 0);
   assert.ok(store.detail(project.id).messages.every(m => m.role === 'user'));
@@ -382,7 +384,7 @@ test('restart preserves a staged chat dispatch without automatically running it;
 test('stale chat dispatch arguments cannot start research', async t => {
   const { app, store, research, project } = await setup(t, body => {
     if (!body.tools.some((tool: any) => tool.function.name === 'request_research')) return modelReply(body);
-    if (body.messages.at(-1).role !== 'tool') return call('request_research', { revision: 1 });
+    if (body.messages.at(-1).role !== 'tool') return call('request_research', { revision: 0 });
     assert.equal(JSON.parse(body.messages.at(-1).content).error, 'invalid_arguments');
     return { choices: [{ message: { content: '请使用当前修订重新研究。' } }] };
   });

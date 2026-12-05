@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { PreflightSummary } from './PreflightSummary';
 import { z } from 'zod';
 import { Cpu, Layers3, CheckCircle2, Clock3, AlertCircle, ArrowUpRight, Search, LoaderCircle, Check, RefreshCw, GitBranch, ExternalLink, ShieldCheck, Box, Maximize2, Radio } from 'lucide-react';
 import { CandidateSchema, ResearchStateSchema, type Candidate, type ResearchState, type Project, type ResearchTask } from '@harderagent/contracts';
@@ -7,11 +8,11 @@ import { api } from './api';
 const taskLabels = { queued: '排队中', running: '正在研究', completed: '已有提案', failed: '失败', blocked: '已阻塞', cancelled: '已取消', stale: '旧修订' };
 export function ResearchActivity({ state }: { state: ResearchState | null }) {
   if (!state?.tasks.length) return null;
-  return <div className="research-activity"><div><GitBranch size={15} /><strong>模块研究子代理</strong><span>{state.tasks.filter(t => t.proposal).length}/{state.tasks.length} 已提交</span></div>{state.tasks.map(t => <div className="activity-task" key={t.id}><span className={`task-dot ${t.status}`} /><strong>{t.module.title}</strong><span>{taskLabels[t.status]}</span><small>{t.rounds}/12 轮</small></div>)}{state.stale && <p>需求已更新，这批研究和确认已失效。</p>}</div>;
+  return <div className="research-activity"><div><GitBranch size={15} /><strong>方案进度</strong><span>{state.tasks.filter(t => t.proposal).length}/{state.tasks.length} 已提交</span></div>{state.tasks.map(t => <div className="activity-task" key={t.id}><span className={`task-dot ${t.status}`} /><strong>{t.module.title}</strong><span>{taskLabels[t.status]}</span></div>)}{state.stale && <p>需求已更新，相关方案需要重新核对。</p>}</div>;
 }
 
-export function ResearchWorkspace({ project, state, view, onRefresh, onSettings, onError, onExpand, busyRun }: {
-  project: Project; state: ResearchState | null; view: 'plan' | 'parts' | 'footprints';
+export function ResearchWorkspace({ project, inputSummary, state, view, onRefresh, onSettings, onError, onExpand, busyRun }: {
+  project: Project; inputSummary: string; state: ResearchState | null; view: 'plan' | 'parts' | 'footprints';
   onRefresh: () => Promise<void>; onSettings: () => void; onError: (message: string) => void; onExpand: () => void; busyRun: boolean;
 }) {
   const [moduleId, setModuleId] = useState<string | null>(null);
@@ -21,6 +22,7 @@ export function ResearchWorkspace({ project, state, view, onRefresh, onSettings,
   const [notice, setNotice] = useState('');
   const [confirming, setConfirming] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string>>({});
+  const confirmAttempt = useRef<{ signature: string; id: string } | null>(null);
   useEffect(() => { api(`/projects/${project.id}/parts`, z.array(CandidateSchema)).then(setCatalog).catch(e => onError(e.message)); }, [project.id]);
   useEffect(() => { setModuleId(null); setConfirming(false); setAnswers({}); }, [state?.batchId]);
   const task = state?.tasks.find(t => t.id === moduleId);
@@ -64,19 +66,23 @@ export function ResearchWorkspace({ project, state, view, onRefresh, onSettings,
     e.preventDefault(); if (!state) return;
     setPending('confirm'); onError('');
     try {
-      await api(`/projects/${project.id}/decisions`, ResearchStateSchema, 'POST', { batchId: state.batchId, revision: state.revision, choices: state.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId })), answers: questions.map(q => ({ question: q.question, answer: answers[q.question] ?? '' })) });
+      const payload = { batchId: state.batchId, revision: state.revision, choices: state.tasks.map(t => ({ taskId: t.id, proposalId: t.proposal!.id, candidateId: t.proposal!.selectedId })), answers: questions.map(q => ({ questionId: q.id, question: q.question, answer: answers[q.id ?? q.question] ?? '' })) };
+      const signature = JSON.stringify(payload);
+      if (confirmAttempt.current?.signature !== signature) confirmAttempt.current = { signature, id: crypto.randomUUID() };
+      await api(`/projects/${project.id}/decisions`, ResearchStateSchema, 'POST', { ...payload, requestId: confirmAttempt.current.id });
       setConfirming(false); await onRefresh();
     } catch (e) { onError((e as Error).message); await onRefresh(); }
     finally { setPending(''); }
   }
   return <div className="research-workspace">
     <div className="research-top"><div><span className="eyebrow">MODULE RESEARCH & SELECTION</span><div className="research-title"><h2>{view === 'footprints' ? '封装与器件绑定' : view === 'parts' ? '器件查找与对比' : '方案选型'}</h2><span className={`selection-pill ${confirmed ? 'confirmed' : ''}`}>{state?.stale ? '旧修订 · 已失效' : confirmed ? `已确认 ${confirmed}/${state!.tasks.length}` : completed ? '提案待确认' : '待研究'}</span></div></div><button className="icon-button" onClick={onExpand} aria-label="展开方案工作区"><Maximize2 size={17} /></button></div>
-    <p className="research-objective">{state?.plan?.summary ?? project.requirement ?? '请先记录设计需求。'}</p>
+    <p className="research-objective">{state?.plan?.summary || project.requirement || (inputSummary ? `已保存的设计输入，待整理：${inputSummary}` : '请先记录设计需求。')}</p>
+    <PreflightSummary projectId={project.id} revision={project.revision} updatedAt={state?.updatedAt} />
     <div className="research-progress"><div className="progress-track"><i style={{ width: `${state?.tasks.length ? completed / state.tasks.length * 100 : 0}%` }} /></div><span>提案 {completed}/{state?.tasks.length ?? 0}</span><span>已选用 {selected}</span><span className="unverified"><ShieldCheck size={12} />可绘图 0 · 映射待核验</span></div>
-    <div className="research-actions"><button className="button primary small" disabled={!!pending || busyRun || !project.requirement.trim()} onClick={start}>{pending === 'research' ? <LoaderCircle size={14} className="spin" /> : <GitBranch size={14} />}{state ? '重新分发模块研究' : '开始模块研究'}</button><button className="button small" disabled={!usable || !!pending} onClick={() => setConfirming(v => !v)}><Check size={14} />集中确认选型</button><button className="button subtle small" onClick={onSettings}>模型设置<ArrowUpRight size={12} /></button></div>
+    <div className="research-actions"><button className="button primary small" disabled={!!pending || busyRun || !(project.requirement || inputSummary).trim()} onClick={start}>{pending === 'research' ? <LoaderCircle size={14} className="spin" /> : <GitBranch size={14} />}{state ? '重新整理方案' : '整理方案'}</button><button className="button small" disabled={!usable || !!pending} onClick={() => setConfirming(v => !v)}><Check size={14} />集中确认选型</button><button className="button subtle small" onClick={onSettings}>模型设置<ArrowUpRight size={12} /></button></div>
     {state?.source === 'test' && <div className="fixture-banner">自动化测试替身数据 · 用于验证交互，未执行真实模型研究</div>}
     {state?.stale && <div className="research-warning"><AlertCircle size={15} />需求修订已更新，旧选型和确认失效，请重新分发。</div>}
-    {confirming && <form className="selection-confirm" onSubmit={confirm}><h3>确认当前修订的关键选择</h3><p>提交时将重新核验当前候选和回答。确认的是选型意图；封装映射和实际电路仍待核验。</p>{state?.tasks.map(t => <div className="confirm-choice" key={t.id}><span>{t.module.title}</span><strong>{candidates.find(c => c.id === t.proposal?.selectedId)?.mpn}</strong></div>)}{state?.tasks.flatMap(t => t.proposal?.conflicts ?? []).map((c, i) => <p className="conflict" key={i}>{c}</p>)}{questions.map(q => <label className="field" key={q.question}>{q.question}<span className="question-advice">建议：{q.recommendation} · 依据：{q.basis}{questionHint(q)}</span><input required value={answers[q.question] ?? ''} onChange={e => setAnswers({ ...answers, [q.question]: e.target.value })} placeholder={q.validation && q.validation.kind !== 'text' ? `填写单个数值（${q.validation.kind === 'demand_ma' ? 'mA' : 'V'}）` : '填写你确定的指标或选择'} /></label>)}<button className="button primary small" disabled={!!pending} type="submit">确认本修订的选型与答案</button></form>}
+    {confirming && <form className="selection-confirm" onSubmit={confirm}><h3>确认当前修订的关键选择</h3><p>提交时将重新核验当前候选和回答。确认的是选型意图；封装映射和实际电路仍待核验。</p>{state?.tasks.map(t => <div className="confirm-choice" key={t.id}><span>{t.module.title}</span><strong>{candidates.find(c => c.id === t.proposal?.selectedId)?.mpn}</strong></div>)}{state?.tasks.flatMap(t => t.proposal?.conflicts ?? []).map((c, i) => <p className="conflict" key={i}>{c}</p>)}{questions.map(q => <label className="field" key={q.id ?? q.question}>{q.question}<span className="question-advice">建议：{q.recommendation} · 依据：{q.basis}{questionHint(q)}</span><input required value={answers[q.id ?? q.question] ?? ''} onChange={e => setAnswers({ ...answers, [q.id ?? q.question]: e.target.value })} placeholder={q.validation && q.validation.kind !== 'text' ? `填写单个数值（${q.validation.kind === 'demand_ma' ? 'mA' : 'V'}）` : '填写你确定的指标或选择'} /></label>)}<button className="button primary small" disabled={!!pending} type="submit">确认本修订的选型与答案</button></form>}
     <div className="research-layout"><nav className="module-nav" aria-label="研究模块"><button className={!moduleId ? 'active' : ''} onClick={() => setModuleId(null)}><Layers3 size={16} /><span>系统方案<small>{state?.tasks.length ?? 0} 个模块 · {state?.plan?.interfaces.length ?? 0} 个接口</small></span></button><div className="module-section-title">模块 · {state?.tasks.length ?? 0}</div>{state?.tasks.map(t => <button key={t.id} className={moduleId === t.id ? 'active' : ''} onClick={() => setModuleId(t.id)}>{t.proposal?.confirmed ? <CheckCircle2 size={15} className="confirmed-icon" /> : t.status === 'running' ? <LoaderCircle size={15} className="spin" /> : t.status === 'failed' ? <AlertCircle size={15} /> : <span className={`task-dot ${t.status}`} />}<span>{t.module.title}<small>{t.proposal?.confirmed ? '已确认' : taskLabels[t.status]} · {t.proposal?.selectedId ? candidates.find(c => c.id === t.proposal?.selectedId)?.mpn : `${t.rounds}/12 轮`}</small></span></button>)}</nav>
       <div className="research-content">
         <form className="part-search" onSubmit={search}><Search size={15} /><label className="sr-only" htmlFor="part-query">查找器件型号</label><input id="part-query" value={query} onChange={e => setQuery(e.target.value)} placeholder="输入完整型号或 C 编号，查找实际库器件" maxLength={120} /><button className="button small" type="submit" disabled={!!pending || !query.trim()}>{pending === 'search' ? <LoaderCircle size={13} className="spin" /> : '查找'}</button></form>{notice && <div className="search-notice" role="status">{notice}</div>}

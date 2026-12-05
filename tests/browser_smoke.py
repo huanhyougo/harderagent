@@ -45,19 +45,19 @@ def run_checks(base_url):
         dialog.get_by_role("button", name="建立工程", exact=True).click()
         expect(dialog).not_to_be_visible()
         expect(page.locator(".project-title")).to_contain_text("浏览器验收工程")
-        expect(page.locator(".revision-tag")).to_have_text("R01")
+        expect(page.locator(".revision-tag")).to_have_text("R00")
         expect(page.locator(".run-status")).to_have_text("已阻塞")
         expect(page.locator(".saved-note")).to_have_count(1)
-        print("PASS: project and first requirement saved; missing model is blocked")
+        print("PASS: raw input saved without inventing a requirement revision; missing model is blocked")
 
         page.get_by_label("需求消息").fill("保留 SWD 调试接口，不自动更换用户指定型号。")
         page.get_by_role("button", name="发送需求").click()
-        expect(page.locator(".revision-tag")).to_have_text("R02")
+        expect(page.locator(".revision-tag")).to_have_text("R00")
         expect(page.locator(".saved-note")).to_have_count(2)
         expect(page.locator(".run-status")).to_have_text("已阻塞")
         page.get_by_role("button", name="取消运行", exact=True).click()
         expect(page.locator(".run-status")).to_have_text("已取消")
-        print("PASS: next revision and cancellation preserve both requirements")
+        print("PASS: a second raw input and cancellation preserve both messages without changing effective requirements")
 
         separator = page.get_by_role("separator")
         separator.focus()
@@ -65,7 +65,7 @@ def run_checks(base_url):
         expect(separator).to_have_attribute("aria-valuenow", "56")
         page.reload(wait_until="domcontentloaded")
         expect(page.locator(".project-title")).to_contain_text("浏览器验收工程")
-        expect(page.locator(".revision-tag")).to_have_text("R02")
+        expect(page.locator(".revision-tag")).to_have_text("R00")
         expect(page.locator(".saved-note")).to_have_count(2)
         expect(page.get_by_role("separator")).to_have_attribute("aria-valuenow", "56")
         print("PASS: reload restores selection, messages, revision and split ratio")
@@ -83,11 +83,13 @@ def run_checks(base_url):
             page.get_by_role("button", name="导出需求", exact=True).click()
         download = download_info.value
         exported = json.loads(Path(download.path()).read_text(encoding="utf-8"))
-        assert exported["project"]["revision"] == 2
+        assert exported["project"]["revision"] == 0
+        assert exported["requirements"]["snapshot"]["status"] == "pending_analysis"
+        assert len(exported["requirements"]["inputs"]) == 2
         assert exported["integration"]["checks"] == "not_executed"
         assert len(exported["messages"]) == 2
         assert "apiKey" not in json.dumps(exported)
-        expect(page.locator(".artifact-list")).to_contain_text("project-r2.json")
+        expect(page.locator(".artifact-list")).to_contain_text("project-r0.json")
         print("PASS: actual JSON export downloads through artifact ID")
 
         page.get_by_role("button", name="打开设置", exact=True).click()

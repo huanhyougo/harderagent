@@ -15,7 +15,11 @@ let queue: Promise<unknown> = Promise.resolve();
 export async function cli(executable: string, args: string[], maxBuffer = 2_000_000): Promise<unknown> {
   const next = queue.catch(() => {}).then(async () => {
     try {
-      const { stdout } = await execute(executable, args, { timeout: 30000, windowsHide: true, maxBuffer });
+      const { stdout } = await execute(executable, args, {
+        timeout: 30000, windowsHide: true, maxBuffer,
+        // Electron 客户端在继承 ELECTRON_RUN_AS_NODE=1 时会走错入口；仅对 EDA 子进程清空该变量。
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '' },
+      });
       const envelope = z.object({ ok: z.boolean(), value: z.unknown().optional() }).parse(JSON.parse(stdout.trim()));
       if (!envelope.ok) throw new Error('CLI error');
       return envelope.value;

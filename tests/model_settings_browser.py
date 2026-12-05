@@ -26,6 +26,28 @@ class ModelFixture(BaseHTTPRequestHandler):
 
     def reply(self, body, status=200):
         self.send_response(status)
+        if status == 200 and ("choices" in body or "content" in body):
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.end_headers()
+            def event(value, name=None):
+                self.wfile.write((("event: " + name + "\n") if name else "").encode())
+                self.wfile.write(("data: " + (value if isinstance(value, str) else json.dumps(value)) + "\n\n").encode())
+                self.wfile.flush()
+            if "content" in body:
+                event({"type": "message_start", "message": {"content": []}}, "message_start")
+                for index, block in enumerate(body["content"]):
+                    event({"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""} if block["type"] == "text" else {**block, "input": {}}}, "content_block_start")
+                    event({"type": "content_block_delta", "index": index, "delta": {"type": "text_delta", "text": block["text"]} if block["type"] == "text" else {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}}, "content_block_delta")
+                    event({"type": "content_block_stop", "index": index}, "content_block_stop")
+                event({"type": "message_delta", "delta": {"stop_reason": "tool_use" if any(b["type"] == "tool_use" for b in body["content"]) else "end_turn"}}, "message_delta")
+                event({"type": "message_stop"}, "message_stop")
+            else:
+                message = body["choices"][0]["message"]
+                delta = {"content": message["content"]} if "content" in message else {"tool_calls": [{**call, "index": index} for index, call in enumerate(message["tool_calls"])]}
+                event({"choices": [{"index": 0, "delta": delta, "finish_reason": None}]})
+                event({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls" if "tool_calls" in message else "stop"}]})
+                event("[DONE]")
+            return
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(json.dumps(body).encode())
@@ -42,6 +64,12 @@ class ModelFixture(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if body.get("stream") is not True:
+            failures.append("Model request was not streaming")
+        if body.get("max_tokens") != 2048:
+            failures.append("Saved output token limit was not sent")
+        if "modelContextTokens" in body or "modelMaxOutputTokens" in body:
+            failures.append("Local settings leaked into provider request fields")
         requests_seen.append(("POST", self.path))
         native = self.path == "/native/v1/messages"
         if native:
@@ -122,6 +150,8 @@ def main():
 
             dialog = open_settings()
             expect(dialog.get_by_label("API 协议")).to_have_value("openai")
+            expect(dialog.get_by_label("上下文长度（tokens）", exact=True)).to_have_value("128000")
+            expect(dialog.get_by_label("输出 token 上限", exact=True)).to_have_value("4096")
             dialog.get_by_label("API Base URL").fill(model_url)  # root normalizes to /v1
             dialog.get_by_label("API Key", exact=True).fill(KEY)
             dialog.get_by_role("button", name="获取模型列表", exact=True).click()
@@ -129,6 +159,13 @@ def main():
             public = page.request.get(base_url + "/api/settings").json()
             assert not public["keyConfigured"] and public["settings"]["modelBaseUrl"] == "https://api.openai.com/v1"
             dialog.get_by_label("选择模型").select_option("openai-fixture-b")
+            dialog.get_by_label("上下文长度（tokens）", exact=True).fill("65536")
+            dialog.get_by_label("输出 token 上限", exact=True).fill("65536")
+            dialog.get_by_role("button", name="保存设置", exact=True).click()
+            expect(dialog.get_by_role("status")).to_contain_text("输出 token 上限必须小于上下文长度")
+            assert not page.request.get(base_url + "/api/settings").json()["keyConfigured"]
+            expect(dialog.get_by_label("API Key", exact=True)).to_have_value(KEY)
+            dialog.get_by_label("输出 token 上限", exact=True).fill("2048")
             dialog.get_by_role("button", name="测试模型与工具调用", exact=True).click()
             expect(dialog.get_by_role("status")).to_contain_text("已验证一次真实工具调用")
             expect(dialog.get_by_label("API Key", exact=True)).to_have_value("")
@@ -160,6 +197,15 @@ def main():
             stop_server(process)
             process = start_server(port, directory)
             dialog = open_settings()
+            expect(dialog.get_by_label("上下文长度（tokens）", exact=True)).to_have_value("65536")
+            expect(dialog.get_by_label("输出 token 上限", exact=True)).to_have_value("2048")
+            dialog.get_by_label("上下文长度（tokens）", exact=True).fill("98304")
+            dialog.get_by_role("button", name="保存设置", exact=True).click()
+            expect(dialog.get_by_role("status")).to_contain_text("设置已保存")
+            public = page.request.get(base_url + "/api/settings").json()
+            assert public["settings"]["modelContextTokens"] == 98304 and public["settings"]["modelMaxOutputTokens"] == 2048
+            assert public["keyConfigured"]
+            print("PASS: token limits validate before saving, reach both protocols, persist across restart and preserve saved credentials")
             expect(dialog.get_by_label("API 协议")).to_have_value("anthropic")
             expect(dialog.get_by_label("模型名称", exact=True)).to_have_value("claude-fixture-b")
             expect(dialog.get_by_text("服务端密钥已配置", exact=True)).to_be_visible()

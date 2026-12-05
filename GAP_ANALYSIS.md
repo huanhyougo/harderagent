@@ -1,7 +1,8 @@
 # 关键缺口、风险与验证顺序
 
 > 2026-10-14 · 分析对象：本项目的已确认设计方案及已阅读的官方资料。
-> 当前没有应用源码；本文件不是代码审计或嘉立创实测报告。
+> 本表最初建立于尚无应用源码时，保留初始风险与验证依据；其中旧客户端版本、未实施状态不是实时结论。
+> 当前进度以 [统一实施计划](IMPLEMENTATION_PLAN.md) 第 2、8、9 节和 [需求阶段证据](docs/evidence/REQUIREMENTS_PHASE_REPORT.md) 为准。P2.1–P2.4 主要本地功能已实现并通过模拟/浏览器验收；[工程状态核查](docs/evidence/PROJECT_STATUS_AUDIT_2026-10-14.md) 保留修复前事实。缺口 A01–A11 的当前关闭情况与下文初始风险分开记录。
 
 返回：[实施计划](IMPLEMENTATION_PLAN.md) · [执行提示词](AI_EXECUTION_PROMPTS.md)
 

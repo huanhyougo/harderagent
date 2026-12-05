@@ -1,0 +1,2832 @@
+{
+ "graph_state_1600": {
+  "viewport": {
+   "w": 1600,
+   "h": 1000,
+   "dw": 1600,
+   "dh": 1000
+  },
+  "powerWorkspace": {
+   "rect": {
+    "x": 901,
+    "y": 184,
+    "w": 699,
+    "h": 2505
+   },
+   "scroll": {
+    "canScrollY": false,
+    "scrollHeight": 2505,
+    "clientHeight": 2505
+   },
+   "parent": {
+    "cls": "workspace-body",
+    "overflow": "auto",
+    "clientH": 747,
+    "scrollH": 2505
+   }
+  },
+  "clickTargets": [
+   {
+    "text": "展开电源树",
+    "tag": "button",
+    "w": 97,
+    "h": 29,
+    "x": 1408,
+    "y": 206,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "刷新",
+    "tag": "button",
+    "w": 64,
+    "h": 29,
+    "x": 1512,
+    "y": 206,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "导出证据",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1490,
+    "y": 242,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "查看原始电源图 JSON",
+    "tag": "button",
+    "w": 131,
+    "h": 29,
+    "x": 938,
+    "y": 368,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VIN_1212 V · 限 3 AJ1",
+    "tag": "g",
+    "w": 143,
+    "h": 36,
+    "x": 980,
+    "y": 518,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_3V33.3 V · 限 1 A负载 1U",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 583,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_3V3_SW3.3 V · 限 2 A负载",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 648,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_55 V · 限 3 A负载 1U1",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 713,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 778,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 843,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 908,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 973,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · inputRailIdJ1 的输入电源网络",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1420,
+    "y": 518,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · ioutMaxAJ1 缺少输出电流能力，不",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1420,
+    "y": 564,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · efficiencyU3 缺少效率/损耗模",
+    "tag": "g",
+    "w": 159,
+    "h": 34,
+    "x": 1420,
+    "y": 610,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_5 未连接到受",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1420,
+    "y": 656,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_SW 未连接到",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1420,
+    "y": 703,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "J1external_input",
+    "tag": "button",
+    "w": 109,
+    "h": 27,
+    "x": 940,
+    "y": 1067,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "U1buck",
+    "tag": "button",
+    "w": 72,
+    "h": 27,
+    "x": 1054,
+    "y": 1067,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "U2ldo",
+    "tag": "button",
+    "w": 65,
+    "h": 27,
+    "x": 1131,
+    "y": 1067,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "U3load_switch",
+    "tag": "button",
+    "w": 101,
+    "h": 27,
+    "x": 940,
+    "y": 1099,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "inputRailId · J1 的输入电源网络未从",
+    "tag": "button",
+    "w": 243,
+    "h": 27,
+    "x": 1011,
+    "y": 1167,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "ioutMaxA · J1 缺少输出电流能力，不能判",
+    "tag": "button",
+    "w": 237,
+    "h": 27,
+    "x": 940,
+    "y": 1200,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "efficiency · U3 缺少效率/损耗模型；",
+    "tag": "button",
+    "w": 304,
+    "h": 27,
+    "x": 940,
+    "y": 1233,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 EN_5 未连接到受支持",
+    "tag": "button",
+    "w": 284,
+    "h": 27,
+    "x": 940,
+    "y": 1266,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 EN_SW 未连接到受支",
+    "tag": "button",
+    "w": 294,
+    "h": 27,
+    "x": 940,
+    "y": 1299,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 PG_5 未连接到受支持",
+    "tag": "button",
+    "w": 284,
+    "h": 27,
+    "x": 940,
+    "y": 1332,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 PG_SW 未连接到受支",
+    "tag": "button",
+    "w": 294,
+    "h": 27,
+    "x": 940,
+    "y": 1365,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "负载配置",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1049,
+    "y": 1484,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "生成三种场景",
+    "tag": "button",
+    "w": 88,
+    "h": 29,
+    "x": 1141,
+    "y": 1484,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "场景",
+    "tag": "button",
+    "w": 63,
+    "h": 29,
+    "x": 1166,
+    "y": 1670,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "保存负载与场景",
+    "tag": "button",
+    "w": 289,
+    "h": 29,
+    "x": 940,
+    "y": 1716,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "运行分析",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1475,
+    "y": 1435,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "展开模板与阈值编辑",
+    "tag": "button",
+    "w": 103,
+    "h": 22,
+    "x": 1385,
+    "y": 1555,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "检查引擎",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1440,
+    "y": 1807,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "筛选候选",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1143,
+    "y": 2033,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导入测量并比较",
+    "tag": "button",
+    "w": 289,
+    "h": 29,
+    "x": 1272,
+    "y": 2389,
+    "inViewportX": true,
+    "inViewportY": false
+   }
+  ],
+  "fontSizes": {
+   "12px": 40,
+   "8px": 1,
+   "23px": 1,
+   "11px": 52,
+   "10px": 64,
+   "14px": 6,
+   "9px": 4,
+   "8.33333px": 1
+  },
+  "notice": "ABSENT",
+  "errorBanner": "ABSENT",
+  "powerEmpty": "ABSENT",
+  "importGrid": "ABSENT",
+  "jsonEditor": "ABSENT",
+  "jsonEditorFallback": "ABSENT",
+  "detailCard": {
+   "x": 1296,
+   "y": 421,
+   "w": 280,
+   "h": 986,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "graphWrap": {
+   "x": 940,
+   "y": 486,
+   "w": 328,
+   "h": 573,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(248, 250, 244)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "graphSvg": {
+   "x": 941,
+   "y": 487,
+   "w": 650,
+   "h": 571,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "hidden",
+   "visibleInView": false
+  },
+  "stageList": {
+   "x": 940,
+   "y": 1067,
+   "w": 328,
+   "h": 59,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "unknownStrip": {
+   "x": 940,
+   "y": 1157,
+   "w": 328,
+   "h": 235,
+   "fontSize": "10px",
+   "color": "rgb(139, 154, 130)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "proposalList": {
+   "x": 940,
+   "y": 2627,
+   "w": 289,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "analysisResult": "ABSENT",
+  "verdictLarge": "ABSENT",
+  "domainGrid": "ABSENT",
+  "railBudget": "ABSENT",
+  "engineRow": {
+   "x": 1272,
+   "y": 1807,
+   "w": 289,
+   "h": 29,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "summaryBar": {
+   "x": 925,
+   "y": 319,
+   "w": 651,
+   "h": 89,
+   "fontSize": "11px",
+   "color": "rgb(127, 142, 119)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "workspaceBody": {
+   "x": 901,
+   "y": 184,
+   "w": 699,
+   "h": 747,
+   "fontSize": "16px",
+   "color": "rgb(48, 59, 55)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "textBelow10px": 6,
+  "textBelow9px": 2
+ },
+ "node_selected": {
+  "viewport": {
+   "w": 1600,
+   "h": 1000,
+   "dw": 1600,
+   "dh": 1000
+  },
+  "powerWorkspace": {
+   "rect": {
+    "x": 901,
+    "y": 184,
+    "w": 699,
+    "h": 2505
+   },
+   "scroll": {
+    "canScrollY": false,
+    "scrollHeight": 2505,
+    "clientHeight": 2505
+   },
+   "parent": {
+    "cls": "workspace-body",
+    "overflow": "auto",
+    "clientH": 747,
+    "scrollH": 2505
+   }
+  },
+  "clickTargets": [
+   {
+    "text": "展开电源树",
+    "tag": "button",
+    "w": 97,
+    "h": 29,
+    "x": 1408,
+    "y": 206,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "刷新",
+    "tag": "button",
+    "w": 64,
+    "h": 29,
+    "x": 1512,
+    "y": 206,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "导出证据",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1490,
+    "y": 242,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "查看原始电源图 JSON",
+    "tag": "button",
+    "w": 131,
+    "h": 29,
+    "x": 938,
+    "y": 368,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VIN_1212 V · 限 3 AJ1",
+    "tag": "g",
+    "w": 143,
+    "h": 36,
+    "x": 980,
+    "y": 518,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_3V33.3 V · 限 1 A负载 1U",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 583,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_3V3_SW3.3 V · 限 2 A负载",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 648,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_55 V · 限 3 A负载 1U1",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 713,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 778,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 843,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 908,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 973,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · inputRailIdJ1 的输入电源网络",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1420,
+    "y": 518,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · ioutMaxAJ1 缺少输出电流能力，不",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1420,
+    "y": 564,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · efficiencyU3 缺少效率/损耗模",
+    "tag": "g",
+    "w": 159,
+    "h": 34,
+    "x": 1420,
+    "y": 610,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_5 未连接到受",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1420,
+    "y": 656,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_SW 未连接到",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1420,
+    "y": 703,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "J1external_input",
+    "tag": "button",
+    "w": 109,
+    "h": 27,
+    "x": 940,
+    "y": 1067,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "U1buck",
+    "tag": "button",
+    "w": 72,
+    "h": 27,
+    "x": 1054,
+    "y": 1067,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "U2ldo",
+    "tag": "button",
+    "w": 65,
+    "h": 27,
+    "x": 1131,
+    "y": 1067,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "U3load_switch",
+    "tag": "button",
+    "w": 101,
+    "h": 27,
+    "x": 940,
+    "y": 1099,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "inputRailId · J1 的输入电源网络未从",
+    "tag": "button",
+    "w": 243,
+    "h": 27,
+    "x": 1011,
+    "y": 1167,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "ioutMaxA · J1 缺少输出电流能力，不能判",
+    "tag": "button",
+    "w": 237,
+    "h": 27,
+    "x": 940,
+    "y": 1200,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "efficiency · U3 缺少效率/损耗模型；",
+    "tag": "button",
+    "w": 304,
+    "h": 27,
+    "x": 940,
+    "y": 1233,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 EN_5 未连接到受支持",
+    "tag": "button",
+    "w": 284,
+    "h": 27,
+    "x": 940,
+    "y": 1266,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 EN_SW 未连接到受支",
+    "tag": "button",
+    "w": 294,
+    "h": 27,
+    "x": 940,
+    "y": 1299,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 PG_5 未连接到受支持",
+    "tag": "button",
+    "w": 284,
+    "h": 27,
+    "x": 940,
+    "y": 1332,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "railRole · 网络 PG_SW 未连接到受支",
+    "tag": "button",
+    "w": 294,
+    "h": 27,
+    "x": 940,
+    "y": 1365,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "锁定标称电压",
+    "tag": "button",
+    "w": 247,
+    "h": 29,
+    "x": 1311,
+    "y": 709,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "保存电源图副本",
+    "tag": "button",
+    "w": 250,
+    "h": 29,
+    "x": 1311,
+    "y": 1363,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "负载配置",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1049,
+    "y": 1484,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "生成三种场景",
+    "tag": "button",
+    "w": 88,
+    "h": 29,
+    "x": 1141,
+    "y": 1484,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "场景",
+    "tag": "button",
+    "w": 63,
+    "h": 29,
+    "x": 1166,
+    "y": 1670,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "保存负载与场景",
+    "tag": "button",
+    "w": 289,
+    "h": 29,
+    "x": 940,
+    "y": 1716,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "运行分析",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1475,
+    "y": 1435,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "展开模板与阈值编辑",
+    "tag": "button",
+    "w": 103,
+    "h": 22,
+    "x": 1385,
+    "y": 1555,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "检查引擎",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1440,
+    "y": 1807,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "筛选候选",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1143,
+    "y": 2033,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导入测量并比较",
+    "tag": "button",
+    "w": 289,
+    "h": 29,
+    "x": 1272,
+    "y": 2389,
+    "inViewportX": true,
+    "inViewportY": false
+   }
+  ],
+  "fontSizes": {
+   "12px": 41,
+   "8px": 1,
+   "23px": 1,
+   "11px": 58,
+   "10px": 67,
+   "14px": 7,
+   "9px": 4,
+   "8.33333px": 1
+  },
+  "notice": "ABSENT",
+  "errorBanner": "ABSENT",
+  "powerEmpty": "ABSENT",
+  "importGrid": "ABSENT",
+  "jsonEditor": "ABSENT",
+  "jsonEditorFallback": "ABSENT",
+  "detailCard": {
+   "x": 1296,
+   "y": 421,
+   "w": 280,
+   "h": 986,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "graphWrap": {
+   "x": 940,
+   "y": 486,
+   "w": 328,
+   "h": 573,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(248, 250, 244)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "graphSvg": {
+   "x": 941,
+   "y": 487,
+   "w": 650,
+   "h": 571,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "hidden",
+   "visibleInView": false
+  },
+  "stageList": {
+   "x": 940,
+   "y": 1067,
+   "w": 328,
+   "h": 59,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "unknownStrip": {
+   "x": 940,
+   "y": 1157,
+   "w": 328,
+   "h": 235,
+   "fontSize": "10px",
+   "color": "rgb(139, 154, 130)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "proposalList": {
+   "x": 940,
+   "y": 2627,
+   "w": 289,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "analysisResult": "ABSENT",
+  "verdictLarge": "ABSENT",
+  "domainGrid": "ABSENT",
+  "railBudget": "ABSENT",
+  "engineRow": {
+   "x": 1272,
+   "y": 1807,
+   "w": 289,
+   "h": 29,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "summaryBar": {
+   "x": 925,
+   "y": 319,
+   "w": 651,
+   "h": 89,
+   "fontSize": "11px",
+   "color": "rgb(127, 142, 119)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "workspaceBody": {
+   "x": 901,
+   "y": 184,
+   "w": 699,
+   "h": 747,
+   "fontSize": "16px",
+   "color": "rgb(48, 59, 55)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "textBelow10px": 6,
+  "textBelow9px": 2
+ },
+ "unknown_selected": {
+  "viewport": {
+   "w": 1600,
+   "h": 1000,
+   "dw": 1600,
+   "dh": 1000
+  },
+  "powerWorkspace": {
+   "rect": {
+    "x": 901,
+    "y": -439,
+    "w": 699,
+    "h": 2505
+   },
+   "scroll": {
+    "canScrollY": false,
+    "scrollHeight": 2505,
+    "clientHeight": 2505
+   },
+   "parent": {
+    "cls": "workspace-body",
+    "overflow": "auto",
+    "clientH": 747,
+    "scrollH": 2505
+   }
+  },
+  "clickTargets": [
+   {
+    "text": "展开电源树",
+    "tag": "button",
+    "w": 97,
+    "h": 29,
+    "x": 1408,
+    "y": -417,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "刷新",
+    "tag": "button",
+    "w": 64,
+    "h": 29,
+    "x": 1512,
+    "y": -417,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导出证据",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1490,
+    "y": -381,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "查看原始电源图 JSON",
+    "tag": "button",
+    "w": 131,
+    "h": 29,
+    "x": 938,
+    "y": -255,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VIN_1212 V · 限 3 AJ1",
+    "tag": "g",
+    "w": 143,
+    "h": 36,
+    "x": 980,
+    "y": -105,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VOUT_3V33.3 V · 限 1 A负载 1U",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": -40,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VOUT_3V3_SW3.3 V · 限 2 A负载",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 25,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_55 V · 限 3 A负载 1U1",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1219,
+    "y": 90,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 155,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 220,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 285,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1219,
+    "y": 350,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · inputRailIdJ1 的输入电源网络",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1420,
+    "y": -105,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · ioutMaxAJ1 缺少输出电流能力，不",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1420,
+    "y": -59,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · efficiencyU3 缺少效率/损耗模",
+    "tag": "g",
+    "w": 159,
+    "h": 34,
+    "x": 1420,
+    "y": -13,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · railRole网络 EN_5 未连接到受",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1420,
+    "y": 33,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_SW 未连接到",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1420,
+    "y": 80,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "J1external_input",
+    "tag": "button",
+    "w": 109,
+    "h": 27,
+    "x": 940,
+    "y": 444,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U1buck",
+    "tag": "button",
+    "w": 72,
+    "h": 27,
+    "x": 1054,
+    "y": 444,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U2ldo",
+    "tag": "button",
+    "w": 65,
+    "h": 27,
+    "x": 1131,
+    "y": 444,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U3load_switch",
+    "tag": "button",
+    "w": 101,
+    "h": 27,
+    "x": 940,
+    "y": 476,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "inputRailId · J1 的输入电源网络未从",
+    "tag": "button",
+    "w": 243,
+    "h": 27,
+    "x": 1011,
+    "y": 544,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "ioutMaxA · J1 缺少输出电流能力，不能判",
+    "tag": "button",
+    "w": 237,
+    "h": 27,
+    "x": 940,
+    "y": 577,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "efficiency · U3 缺少效率/损耗模型；",
+    "tag": "button",
+    "w": 304,
+    "h": 27,
+    "x": 940,
+    "y": 610,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 EN_5 未连接到受支持",
+    "tag": "button",
+    "w": 284,
+    "h": 27,
+    "x": 940,
+    "y": 643,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 EN_SW 未连接到受支",
+    "tag": "button",
+    "w": 294,
+    "h": 27,
+    "x": 940,
+    "y": 676,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 PG_5 未连接到受支持",
+    "tag": "button",
+    "w": 284,
+    "h": 27,
+    "x": 940,
+    "y": 709,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 PG_SW 未连接到受支",
+    "tag": "button",
+    "w": 294,
+    "h": 27,
+    "x": 940,
+    "y": 742,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "打开关联节点修正事实",
+    "tag": "button",
+    "w": 247,
+    "h": 29,
+    "x": 1311,
+    "y": 53,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "保存电源图副本",
+    "tag": "button",
+    "w": 250,
+    "h": 29,
+    "x": 1311,
+    "y": 740,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "负载配置",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1049,
+    "y": 861,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "生成三种场景",
+    "tag": "button",
+    "w": 88,
+    "h": 29,
+    "x": 1141,
+    "y": 861,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "场景",
+    "tag": "button",
+    "w": 63,
+    "h": 29,
+    "x": 1166,
+    "y": 1047,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "保存负载与场景",
+    "tag": "button",
+    "w": 289,
+    "h": 29,
+    "x": 940,
+    "y": 1093,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "运行分析",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1475,
+    "y": 812,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "展开模板与阈值编辑",
+    "tag": "button",
+    "w": 103,
+    "h": 22,
+    "x": 1385,
+    "y": 932,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "检查引擎",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1440,
+    "y": 1184,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "筛选候选",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1143,
+    "y": 1410,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导入测量并比较",
+    "tag": "button",
+    "w": 289,
+    "h": 29,
+    "x": 1272,
+    "y": 1766,
+    "inViewportX": true,
+    "inViewportY": false
+   }
+  ],
+  "fontSizes": {
+   "12px": 40,
+   "8px": 1,
+   "23px": 1,
+   "11px": 56,
+   "10px": 63,
+   "14px": 7,
+   "9px": 4,
+   "8.33333px": 1
+  },
+  "notice": "ABSENT",
+  "errorBanner": "ABSENT",
+  "powerEmpty": "ABSENT",
+  "importGrid": "ABSENT",
+  "jsonEditor": "ABSENT",
+  "jsonEditorFallback": "ABSENT",
+  "detailCard": {
+   "x": 1296,
+   "y": -202,
+   "w": 280,
+   "h": 986,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "graphWrap": {
+   "x": 940,
+   "y": -137,
+   "w": 328,
+   "h": 573,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(248, 250, 244)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "graphSvg": {
+   "x": 941,
+   "y": -136,
+   "w": 650,
+   "h": 571,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "hidden",
+   "visibleInView": false
+  },
+  "stageList": {
+   "x": 940,
+   "y": 444,
+   "w": 328,
+   "h": 59,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "unknownStrip": {
+   "x": 940,
+   "y": 534,
+   "w": 328,
+   "h": 235,
+   "fontSize": "10px",
+   "color": "rgb(139, 154, 130)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "proposalList": {
+   "x": 940,
+   "y": 2004,
+   "w": 289,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "analysisResult": "ABSENT",
+  "verdictLarge": "ABSENT",
+  "domainGrid": "ABSENT",
+  "railBudget": "ABSENT",
+  "engineRow": {
+   "x": 1272,
+   "y": 1184,
+   "w": 289,
+   "h": 29,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "summaryBar": {
+   "x": 925,
+   "y": -304,
+   "w": 651,
+   "h": 89,
+   "fontSize": "11px",
+   "color": "rgb(127, 142, 119)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "workspaceBody": {
+   "x": 901,
+   "y": 184,
+   "w": 699,
+   "h": 747,
+   "fontSize": "16px",
+   "color": "rgb(48, 59, 55)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "textBelow10px": 6,
+  "textBelow9px": 2
+ },
+ "w1440": {
+  "viewport": {
+   "w": 1440,
+   "h": 900,
+   "dw": 1440,
+   "dh": 900
+  },
+  "powerWorkspace": {
+   "rect": {
+    "x": 815,
+    "y": -467,
+    "w": 625,
+    "h": 2744
+   },
+   "scroll": {
+    "canScrollY": false,
+    "scrollHeight": 2744,
+    "clientHeight": 2744
+   },
+   "parent": {
+    "cls": "workspace-body",
+    "overflow": "auto",
+    "clientH": 652,
+    "scrollH": 2744
+   }
+  },
+  "clickTargets": [
+   {
+    "text": "展开电源树",
+    "tag": "button",
+    "w": 97,
+    "h": 29,
+    "x": 1248,
+    "y": -445,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "刷新",
+    "tag": "button",
+    "w": 64,
+    "h": 29,
+    "x": 1352,
+    "y": -445,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导出证据",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1330,
+    "y": -409,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "查看原始电源图 JSON",
+    "tag": "button",
+    "w": 131,
+    "h": 29,
+    "x": 852,
+    "y": -283,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VIN_1212 V · 限 3 AJ1",
+    "tag": "g",
+    "w": 143,
+    "h": 36,
+    "x": 894,
+    "y": -110,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VOUT_3V33.3 V · 限 1 A负载 1U",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1133,
+    "y": -45,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VOUT_3V3_SW3.3 V · 限 2 A负载",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1133,
+    "y": 20,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_55 V · 限 3 A负载 1U1",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 1133,
+    "y": 85,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1133,
+    "y": 150,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1133,
+    "y": 215,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1133,
+    "y": 280,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 1133,
+    "y": 345,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · inputRailIdJ1 的输入电源网络",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1334,
+    "y": -110,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · ioutMaxAJ1 缺少输出电流能力，不",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 1334,
+    "y": -64,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · efficiencyU3 缺少效率/损耗模",
+    "tag": "g",
+    "w": 159,
+    "h": 34,
+    "x": 1334,
+    "y": -18,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · railRole网络 EN_5 未连接到受",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1334,
+    "y": 28,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_SW 未连接到",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 1334,
+    "y": 75,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "J1external_input",
+    "tag": "button",
+    "w": 109,
+    "h": 27,
+    "x": 854,
+    "y": 439,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U1buck",
+    "tag": "button",
+    "w": 72,
+    "h": 27,
+    "x": 968,
+    "y": 439,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U2ldo",
+    "tag": "button",
+    "w": 65,
+    "h": 27,
+    "x": 854,
+    "y": 471,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U3load_switch",
+    "tag": "button",
+    "w": 101,
+    "h": 27,
+    "x": 924,
+    "y": 471,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "inputRailId · J1 的输入电源网络未从",
+    "tag": "button",
+    "w": 243,
+    "h": 27,
+    "x": 854,
+    "y": 560,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "ioutMaxA · J1 缺少输出电流能力，不能判",
+    "tag": "button",
+    "w": 237,
+    "h": 27,
+    "x": 854,
+    "y": 593,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "efficiency · U3 缺少效率/损耗模型；",
+    "tag": "button",
+    "w": 254,
+    "h": 40,
+    "x": 854,
+    "y": 626,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 EN_5 未连接到受支持",
+    "tag": "button",
+    "w": 254,
+    "h": 40,
+    "x": 854,
+    "y": 672,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 EN_SW 未连接到受支",
+    "tag": "button",
+    "w": 254,
+    "h": 40,
+    "x": 854,
+    "y": 718,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 PG_5 未连接到受支持",
+    "tag": "button",
+    "w": 254,
+    "h": 40,
+    "x": 854,
+    "y": 764,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 PG_SW 未连接到受支",
+    "tag": "button",
+    "w": 254,
+    "h": 40,
+    "x": 854,
+    "y": 810,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "打开关联节点修正事实",
+    "tag": "button",
+    "w": 247,
+    "h": 29,
+    "x": 1151,
+    "y": 25,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "保存电源图副本",
+    "tag": "button",
+    "w": 250,
+    "h": 29,
+    "x": 1151,
+    "y": 821,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "负载配置",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 926,
+    "y": 942,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "生成三种场景",
+    "tag": "button",
+    "w": 88,
+    "h": 29,
+    "x": 1018,
+    "y": 942,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "场景",
+    "tag": "button",
+    "w": 63,
+    "h": 29,
+    "x": 1043,
+    "y": 1128,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "保存负载与场景",
+    "tag": "button",
+    "w": 252,
+    "h": 29,
+    "x": 854,
+    "y": 1174,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "运行分析",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1149,
+    "y": 942,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "展开模板与阈值编辑",
+    "tag": "button",
+    "w": 103,
+    "h": 22,
+    "x": 1262,
+    "y": 1037,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "检查引擎",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 1149,
+    "y": 1359,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "筛选候选",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 1020,
+    "y": 1649,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导入测量并比较",
+    "tag": "button",
+    "w": 252,
+    "h": 29,
+    "x": 1149,
+    "y": 1953,
+    "inViewportX": true,
+    "inViewportY": false
+   }
+  ],
+  "fontSizes": {
+   "12px": 40,
+   "8px": 1,
+   "23px": 1,
+   "11px": 56,
+   "10px": 63,
+   "14px": 7,
+   "9px": 4,
+   "8.33333px": 1
+  },
+  "notice": "ABSENT",
+  "errorBanner": "ABSENT",
+  "powerEmpty": "ABSENT",
+  "importGrid": "ABSENT",
+  "jsonEditor": "ABSENT",
+  "jsonEditorFallback": "ABSENT",
+  "detailCard": {
+   "x": 1136,
+   "y": -230,
+   "w": 280,
+   "h": 1095,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "graphWrap": {
+   "x": 854,
+   "y": -142,
+   "w": 254,
+   "h": 573,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(248, 250, 244)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "graphSvg": {
+   "x": 855,
+   "y": -141,
+   "w": 650,
+   "h": 571,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "hidden",
+   "visibleInView": false
+  },
+  "stageList": {
+   "x": 854,
+   "y": 439,
+   "w": 254,
+   "h": 59,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "unknownStrip": {
+   "x": 854,
+   "y": 529,
+   "w": 254,
+   "h": 321,
+   "fontSize": "10px",
+   "color": "rgb(139, 154, 130)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "proposalList": {
+   "x": 854,
+   "y": 2215,
+   "w": 252,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "analysisResult": "ABSENT",
+  "verdictLarge": "ABSENT",
+  "domainGrid": "ABSENT",
+  "railBudget": "ABSENT",
+  "engineRow": {
+   "x": 1149,
+   "y": 1326,
+   "w": 252,
+   "h": 62,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "summaryBar": {
+   "x": 839,
+   "y": -332,
+   "w": 577,
+   "h": 89,
+   "fontSize": "11px",
+   "color": "rgb(127, 142, 119)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "workspaceBody": {
+   "x": 815,
+   "y": 179,
+   "w": 625,
+   "h": 652,
+   "fontSize": "16px",
+   "color": "rgb(48, 59, 55)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "textBelow10px": 6,
+  "textBelow9px": 2
+ },
+ "w768": {
+  "viewport": {
+   "w": 768,
+   "h": 1024,
+   "dw": 768,
+   "dh": 1024
+  },
+  "powerWorkspace": {
+   "rect": {
+    "x": 452,
+    "y": -610,
+    "w": 316,
+    "h": 4486
+   },
+   "scroll": {
+    "canScrollY": false,
+    "scrollHeight": 4486,
+    "clientHeight": 4486
+   },
+   "parent": {
+    "cls": "workspace-body",
+    "overflow": "auto",
+    "clientH": 776,
+    "scrollH": 4486
+   }
+  },
+  "clickTargets": [
+   {
+    "text": "展开电源树",
+    "tag": "button",
+    "w": 82,
+    "h": 45,
+    "x": 662,
+    "y": -588,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "刷新",
+    "tag": "button",
+    "w": 64,
+    "h": 29,
+    "x": 680,
+    "y": -536,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导出证据",
+    "tag": "button",
+    "w": 82,
+    "h": 45,
+    "x": 662,
+    "y": -500,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "查看原始电源图 JSON",
+    "tag": "button",
+    "w": 131,
+    "h": 29,
+    "x": 489,
+    "y": -284,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VIN_1212 V · 限 3 AJ1",
+    "tag": "g",
+    "w": 143,
+    "h": 36,
+    "x": 531,
+    "y": -111,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "VOUT_3V33.3 V · 限 1 A负载 1U",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 770,
+    "y": -46,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "VOUT_3V3_SW3.3 V · 限 2 A负载",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 770,
+    "y": 19,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "VOUT_55 V · 限 3 A负载 1U1",
+    "tag": "g",
+    "w": 157,
+    "h": 36,
+    "x": 770,
+    "y": 84,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 770,
+    "y": 149,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "EN_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 770,
+    "y": 214,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_5电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 770,
+    "y": 279,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "PG_SW电压未知",
+    "tag": "g",
+    "w": 128,
+    "h": 36,
+    "x": 770,
+    "y": 344,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · inputRailIdJ1 的输入电源网络",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 971,
+    "y": -111,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · ioutMaxAJ1 缺少输出电流能力，不",
+    "tag": "g",
+    "w": 133,
+    "h": 34,
+    "x": 971,
+    "y": -64,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · efficiencyU3 缺少效率/损耗模",
+    "tag": "g",
+    "w": 159,
+    "h": 34,
+    "x": 971,
+    "y": -18,
+    "inViewportX": false,
+    "inViewportY": false
+   },
+   {
+    "text": "未知 · railRole网络 EN_5 未连接到受",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 971,
+    "y": 28,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "未知 · railRole网络 EN_SW 未连接到",
+    "tag": "g",
+    "w": 152,
+    "h": 34,
+    "x": 971,
+    "y": 74,
+    "inViewportX": false,
+    "inViewportY": true
+   },
+   {
+    "text": "J1external_input",
+    "tag": "button",
+    "w": 109,
+    "h": 27,
+    "x": 491,
+    "y": 439,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U1buck",
+    "tag": "button",
+    "w": 72,
+    "h": 27,
+    "x": 605,
+    "y": 439,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U2ldo",
+    "tag": "button",
+    "w": 65,
+    "h": 27,
+    "x": 491,
+    "y": 471,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "U3load_switch",
+    "tag": "button",
+    "w": 101,
+    "h": 27,
+    "x": 561,
+    "y": 471,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "inputRailId · J1 的输入电源网络未从",
+    "tag": "button",
+    "w": 238,
+    "h": 40,
+    "x": 491,
+    "y": 560,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "ioutMaxA · J1 缺少输出电流能力，不能判",
+    "tag": "button",
+    "w": 237,
+    "h": 27,
+    "x": 491,
+    "y": 606,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "efficiency · U3 缺少效率/损耗模型；",
+    "tag": "button",
+    "w": 238,
+    "h": 40,
+    "x": 491,
+    "y": 639,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 EN_5 未连接到受支持",
+    "tag": "button",
+    "w": 238,
+    "h": 40,
+    "x": 491,
+    "y": 685,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 EN_SW 未连接到受支",
+    "tag": "button",
+    "w": 238,
+    "h": 40,
+    "x": 491,
+    "y": 731,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 PG_5 未连接到受支持",
+    "tag": "button",
+    "w": 238,
+    "h": 40,
+    "x": 491,
+    "y": 777,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "railRole · 网络 PG_SW 未连接到受支",
+    "tag": "button",
+    "w": 238,
+    "h": 40,
+    "x": 491,
+    "y": 823,
+    "inViewportX": true,
+    "inViewportY": true
+   },
+   {
+    "text": "打开关联节点修正事实",
+    "tag": "button",
+    "w": 235,
+    "h": 29,
+    "x": 491,
+    "y": 1145,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "保存电源图副本",
+    "tag": "button",
+    "w": 238,
+    "h": 29,
+    "x": 491,
+    "y": 1175,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "负载配置",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 549,
+    "y": 1296,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "生成三种场景",
+    "tag": "button",
+    "w": 88,
+    "h": 29,
+    "x": 641,
+    "y": 1296,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "场景",
+    "tag": "button",
+    "w": 63,
+    "h": 29,
+    "x": 666,
+    "y": 1482,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "保存负载与场景",
+    "tag": "button",
+    "w": 238,
+    "h": 29,
+    "x": 491,
+    "y": 1528,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "运行分析",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 491,
+    "y": 1649,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "展开模板与阈值编辑",
+    "tag": "button",
+    "w": 103,
+    "h": 22,
+    "x": 604,
+    "y": 1744,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "检查引擎",
+    "tag": "button",
+    "w": 85,
+    "h": 29,
+    "x": 491,
+    "y": 2066,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "筛选候选",
+    "tag": "button",
+    "w": 86,
+    "h": 29,
+    "x": 643,
+    "y": 2377,
+    "inViewportX": true,
+    "inViewportY": false
+   },
+   {
+    "text": "导入测量并比较",
+    "tag": "button",
+    "w": 238,
+    "h": 29,
+    "x": 491,
+    "y": 3776,
+    "inViewportX": true,
+    "inViewportY": false
+   }
+  ],
+  "fontSizes": {
+   "12px": 40,
+   "8px": 1,
+   "23px": 1,
+   "11px": 56,
+   "10px": 63,
+   "14px": 7,
+   "9px": 4,
+   "8.33333px": 1
+  },
+  "notice": "ABSENT",
+  "errorBanner": "ABSENT",
+  "powerEmpty": "ABSENT",
+  "importGrid": "ABSENT",
+  "jsonEditor": "ABSENT",
+  "jsonEditorFallback": "ABSENT",
+  "detailCard": {
+   "x": 476,
+   "y": 891,
+   "w": 268,
+   "h": 328,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "graphWrap": {
+   "x": 491,
+   "y": -142,
+   "w": 238,
+   "h": 573,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(248, 250, 244)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "graphSvg": {
+   "x": 492,
+   "y": -141,
+   "w": 650,
+   "h": 571,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "hidden",
+   "visibleInView": false
+  },
+  "stageList": {
+   "x": 491,
+   "y": 439,
+   "w": 238,
+   "h": 59,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "unknownStrip": {
+   "x": 491,
+   "y": 529,
+   "w": 238,
+   "h": 334,
+   "fontSize": "10px",
+   "color": "rgb(139, 154, 130)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "proposalList": {
+   "x": 491,
+   "y": 3181,
+   "w": 238,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": false
+  },
+  "analysisResult": "ABSENT",
+  "verdictLarge": "ABSENT",
+  "domainGrid": "ABSENT",
+  "railBudget": "ABSENT",
+  "engineRow": {
+   "x": 491,
+   "y": 2033,
+   "w": 238,
+   "h": 62,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "summaryBar": {
+   "x": 476,
+   "y": -397,
+   "w": 268,
+   "h": 153,
+   "fontSize": "11px",
+   "color": "rgb(127, 142, 119)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": false
+  },
+  "workspaceBody": {
+   "x": 452,
+   "y": 179,
+   "w": 316,
+   "h": 776,
+   "fontSize": "16px",
+   "color": "rgb(48, 59, 55)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "textBelow10px": 6,
+  "textBelow9px": 2
+ },
+ "w390": {
+  "viewport": {
+   "w": 390,
+   "h": 844,
+   "dw": 390,
+   "dh": 844
+  },
+  "powerWorkspace": {
+   "rect": {
+    "x": 0,
+    "y": 0,
+    "w": 0,
+    "h": 0
+   },
+   "scroll": {
+    "canScrollY": false,
+    "scrollHeight": 0,
+    "clientHeight": 0
+   },
+   "parent": {
+    "cls": "workspace-body",
+    "overflow": "auto",
+    "clientH": 0,
+    "scrollH": 0
+   }
+  },
+  "clickTargets": [],
+  "fontSizes": {
+   "12px": 40,
+   "8px": 1,
+   "23px": 1,
+   "11px": 56,
+   "10px": 63,
+   "14px": 7,
+   "9px": 4,
+   "8.33333px": 1
+  },
+  "notice": "ABSENT",
+  "errorBanner": "ABSENT",
+  "powerEmpty": "ABSENT",
+  "importGrid": "ABSENT",
+  "jsonEditor": "ABSENT",
+  "jsonEditorFallback": "ABSENT",
+  "detailCard": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "graphWrap": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgb(248, 250, 244)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "graphSvg": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "hidden",
+   "visibleInView": true
+  },
+  "stageList": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "unknownStrip": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "10px",
+   "color": "rgb(139, 154, 130)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "proposalList": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "analysisResult": "ABSENT",
+  "verdictLarge": "ABSENT",
+  "domainGrid": "ABSENT",
+  "railBudget": "ABSENT",
+  "engineRow": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "12px",
+   "color": "rgb(67, 81, 63)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "summaryBar": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "11px",
+   "color": "rgb(127, 142, 119)",
+   "backgroundColor": "rgb(255, 255, 255)",
+   "overflowX": "visible",
+   "visibleInView": true
+  },
+  "workspaceBody": {
+   "x": 0,
+   "y": 0,
+   "w": 0,
+   "h": 0,
+   "fontSize": "16px",
+   "color": "rgb(48, 59, 55)",
+   "backgroundColor": "rgba(0, 0, 0, 0)",
+   "overflowX": "auto",
+   "visibleInView": true
+  },
+  "textBelow10px": 6,
+  "textBelow9px": 2
+ },
+ "fonts_and_a11y_note": "see each state above"
+}

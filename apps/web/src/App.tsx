@@ -10,15 +10,17 @@ import {
   ArrowUp, ArrowUpRight, ArrowRight, Plus, ChevronDown, ChevronRight, Check, X, Settings2,
   CircuitBoard, Layers3, MessageSquare, FolderOpen, FileText, Cpu, Box, ShieldCheck,
   Download, Cable, PlugZap, CircleHelp, AlertCircle, LoaderCircle, Square, RotateCcw, Radio,
-  Search, SlidersHorizontal, GripVertical, CheckCircle2, Clock3,
+  Search, SlidersHorizontal, GripVertical, CheckCircle2, Clock3, Maximize2, Minimize2, Network,
 } from 'lucide-react';
 import { api, readLocal, writeLocal } from './api';
 import { ResearchWorkspace, ResearchActivity } from './ResearchWorkspace';
 import { SchematicWorkspace } from './SchematicWorkspace';
+import { PowerWorkspace } from './PowerWorkspace';
 import { SettingsBody } from './SettingsDialog';
 
-type Tab = 'plan' | 'parts' | 'footprints' | 'schematic' | 'issues' | 'files';
+type Tab = 'power' | 'plan' | 'parts' | 'footprints' | 'schematic' | 'issues' | 'files';
 const tabs: { id: Tab; label: string; icon: typeof Cpu }[] = [
+  { id: 'power', label: '电源树', icon: Network },
   { id: 'plan', label: '方案', icon: Layers3 }, { id: 'parts', label: '器件', icon: Cpu },
   { id: 'footprints', label: '封装', icon: Box }, { id: 'schematic', label: '原理图', icon: CircuitBoard },
   { id: 'issues', label: '问题', icon: ShieldCheck }, { id: 'files', label: '文件', icon: FolderOpen },
@@ -31,15 +33,66 @@ const prompts = [
   { label: '低压供电模块', icon: PlugZap, content: '我需要一个低压直流供电模块，输入范围、输出电流和纹波要求尚未确定。请先列出需要明确的关键条件。' },
 ];
 function Logo({ small = false }: { small?: boolean }) { return <span className={`logo-mark ${small ? 'small' : ''}`}><span>h</span><i /><b /></span>; }
-function Dialog({ title, subtitle, children, onClose, wide = false }: { title: string; subtitle: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+type WindowBounds = { left: number; top: number; width: number; height: number };
+function Dialog({ title, subtitle, children, onClose, wide = false, movable = false }: { title: string; subtitle: string; children: ReactNode; onClose: () => void; wide?: boolean; movable?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [bounds, setBounds] = useState<WindowBounds | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const [narrow, setNarrow] = useState(() => window.innerWidth <= 600);
+  const gesture = useRef<{ mode: 'move' | 'resize'; x: number; y: number; bounds: WindowBounds } | null>(null);
+  const fit = (value: WindowBounds): WindowBounds => {
+    const width = Math.max(Math.min(400, innerWidth - 32), Math.min(value.width, innerWidth - 32));
+    const height = Math.max(Math.min(340, innerHeight - 32), Math.min(value.height, innerHeight - 32));
+    return { width, height, left: Math.max(16, Math.min(value.left, innerWidth - width - 16)), top: Math.max(16, Math.min(value.top, innerHeight - height - 16)) };
+  };
+  const currentBounds = (): WindowBounds => {
+    const rect = ref.current!.getBoundingClientRect();
+    return { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+  };
+  const toggleMaximized = () => {
+    if (narrow) return;
+    if (!maximized) setBounds(currentBounds());
+    setMaximized(value => !value);
+  };
+  const startGesture = (event: ReactPointerEvent<HTMLElement>, mode: 'move' | 'resize') => {
+    if (!movable || narrow || maximized || event.button !== 0 || (mode === 'move' && (event.target as HTMLElement).closest('button'))) return;
+    event.preventDefault();
+    gesture.current = { mode, x: event.clientX, y: event.clientY, bounds: currentBounds() };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const moveGesture = (event: ReactPointerEvent<HTMLElement>) => {
+    const active = gesture.current;
+    if (!active) return;
+    const dx = event.clientX - active.x, dy = event.clientY - active.y;
+    const next = active.mode === 'move' ? { ...active.bounds, left: active.bounds.left + dx, top: active.bounds.top + dy }
+      : { ...active.bounds, width: Math.min(active.bounds.width + dx, innerWidth - active.bounds.left - 16), height: Math.min(active.bounds.height + dy, innerHeight - active.bounds.top - 16) };
+    setBounds(fit(next));
+  };
+  const stopGesture = (event: ReactPointerEvent<HTMLElement>) => {
+    gesture.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  };
+  const adjustByKey = (event: React.KeyboardEvent<HTMLElement>, mode: 'move' | 'resize') => {
+    if (narrow || maximized || event.target !== event.currentTarget || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.shiftKey ? 32 : 8, current = currentBounds();
+    const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+    const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+    setBounds(fit(mode === 'move' ? { ...current, left: current.left + dx, top: current.top + dy } : { ...current, width: current.width + dx, height: current.height + dy }));
+  };
+  useEffect(() => {
+    if (!movable) return;
+    const resize = () => { setNarrow(innerWidth <= 600); gesture.current = null; setBounds(value => value ? fit(value) : value); };
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [movable]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     ref.current?.querySelector<HTMLElement>('input, button, textarea')?.focus();
     const handler = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (e.key !== 'Tab') return;
-      const focusables = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, textarea, a[href]') ?? [])];
+      const focusables = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]') ?? [])];
       const first = focusables[0], last = focusables.at(-1);
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
@@ -47,8 +100,16 @@ function Dialog({ title, subtitle, children, onClose, wide = false }: { title: s
     document.addEventListener('keydown', handler);
     return () => { document.removeEventListener('keydown', handler); previous?.focus(); };
   }, [onClose]);
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div className={`dialog ${wide ? 'wide' : ''}`} ref={ref} role="dialog" aria-modal="true" aria-label={title}>
-    <div className="dialog-header"><div><span className="eyebrow">HARDER WORKSPACE</span><h2>{title}</h2><p>{subtitle}</p></div><button className="icon-button" aria-label="关闭弹窗" onClick={onClose}><X size={19} /></button></div>{children}
+  const floating = movable && !narrow;
+  const windowStyle = floating ? maximized ? { position: 'fixed' as const, left: 16, top: 16, width: 'calc(100vw - 32px)', height: 'calc(100dvh - 32px)' }
+    : bounds ? { position: 'fixed' as const, ...bounds } : undefined : undefined;
+  return <div className="modal-backdrop" onMouseDown={e => { if (!movable && e.target === e.currentTarget) onClose(); }}><div className={`dialog ${wide ? 'wide' : ''} ${movable ? 'movable' : ''} ${maximized ? 'maximized' : ''}`} style={windowStyle} ref={ref} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="dialog-header" tabIndex={floating ? 0 : undefined} aria-label={floating ? '移动设置窗口' : undefined} title={floating ? '拖动移动，双击最大化；方向键微调位置' : undefined}
+      onPointerDown={e => startGesture(e, 'move')} onPointerMove={moveGesture} onPointerUp={stopGesture} onPointerCancel={stopGesture} onLostPointerCapture={() => { gesture.current = null; }}
+      onKeyDown={e => adjustByKey(e, 'move')} onDoubleClick={e => { if (floating && !(e.target as HTMLElement).closest('button')) toggleMaximized(); }}>
+      <div><span className="eyebrow">HARDER WORKSPACE</span><h2>{title}</h2><p>{subtitle}</p></div><div className="dialog-window-actions">{floating && <button className="icon-button" aria-label={maximized ? '还原设置窗口' : '最大化设置窗口'} onClick={toggleMaximized}>{maximized ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>}<button className="icon-button" aria-label="关闭弹窗" onClick={onClose}><X size={19} /></button></div>
+    </div>{children}
+    {floating && !maximized && <button className="dialog-resize-handle" aria-label="调整设置窗口大小" title="拖动调整大小，或使用方向键" onPointerDown={e => startGesture(e, 'resize')} onPointerMove={moveGesture} onPointerUp={stopGesture} onPointerCancel={stopGesture} onLostPointerCapture={() => { gesture.current = null; }} onKeyDown={e => adjustByKey(e, 'resize')} />}
   </div></div>;
 }
 function EmptyState({ icon: Icon, title, children }: { icon: typeof Cpu; title: string; children: ReactNode }) {
@@ -70,7 +131,9 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [content, setContent] = useState('');
   const [busy, setBusy] = useState(false);
+  const messageAttempt = useRef<{ projectId: string; content: string; revision: number; requestId: string } | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
+  const [liveReply, setLiveReply] = useState<{ runId: string; responseId: string; text: string } | null>(null);
   const [mobilePane, setMobilePane] = useState('chat');
   const [leftWidth, setLeftWidth] = useState(() => Math.max(35, Math.min(65, Number(readLocal('harder.split') ?? 54))));
   const splitRef = useRef<HTMLDivElement>(null);
@@ -106,7 +169,7 @@ export function App() {
     return () => { disposed = true; };
   }, []);
   useEffect(() => {
-    setDetail(null); setResearch(null); setContent(''); setStreamConnected(false);
+    setDetail(null); setResearch(null); setContent(''); setStreamConnected(false); setLiveReply(null);
     if (!selected) return;
     writeLocal('harder.project', selected);
     refreshDetail(selected).catch(e => setError(e.message));
@@ -118,12 +181,13 @@ export function App() {
     window.addEventListener('focus', check);
     return () => { clearInterval(timer); window.removeEventListener('focus', check); };
   }, []);
-  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [detail?.messages.length, latest?.status]);
+  useEffect(() => { chatEnd.current?.scrollIntoView({ behavior: liveReply?.text ? 'auto' : 'smooth', block: 'end' }); }, [detail?.messages.length, latest?.status, liveReply?.text]);
   useEffect(() => {
     if (!latest || !selected || ['completed', 'failed', 'cancelled'].includes(latest.status)) { setStreamConnected(false); return; }
     const id = latest.id, projectId = selected;
     const cursorKey = `harder.cursor.${id}`;
-    const source = new EventSource(`/api/runs/${id}/events?after=${Number(readLocal(cursorKey) ?? 0)}`);
+    // Replay conversation deltas on mount so refresh/reconnection cannot lose a partial reply.
+    const source = new EventSource(`/api/runs/${id}/events?after=${latest.kind === 'conversation' ? 0 : Number(readLocal(cursorKey) ?? 0)}`);
     let timer: ReturnType<typeof setTimeout> | undefined;
     source.onopen = () => setStreamConnected(true);
     source.onerror = () => setStreamConnected(false);
@@ -131,6 +195,13 @@ export function App() {
       const event = RunEventSchema.safeParse(JSON.parse((e as MessageEvent).data));
       if (!event.success) return;
       writeLocal(cursorKey, String(event.data.id));
+      if (event.data.kind === 'assistant_delta') {
+        const { responseId, text, reset } = event.data.payload;
+        if (typeof responseId !== 'string' || typeof text !== 'string') return;
+        setLiveReply(previous => ({ runId: id, responseId, text: reset ? '' : (previous?.runId === id && previous.responseId === responseId ? previous.text : '') + text }));
+        return;
+      }
+      if (event.data.kind === 'message') setLiveReply(previous => previous?.runId === id ? null : previous);
       clearTimeout(timer);
       timer = setTimeout(() => { refreshDetail(projectId).catch(err => setError(err.message)); }, 50);
     });
@@ -148,7 +219,7 @@ export function App() {
     try {
       const p = await api('/projects', ProjectSchema, 'POST', { name: newProject.name });
       setProjects(previous => [p, ...previous]); setSelected(p.id); selectedRef.current = p.id;
-      if (newProject.content.trim()) await api(`/projects/${p.id}/messages`, z.object({ runId: z.uuid(), revision: z.number() }), 'POST', { content: newProject.content, baseRevision: 0 });
+      if (newProject.content.trim()) await api(`/projects/${p.id}/messages`, z.object({ runId: z.uuid(), revision: z.number() }), 'POST', { content: newProject.content, baseRevision: 0, requestId: crypto.randomUUID() });
       setNewProject(null); setTab('plan'); await refreshDetail(p.id);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -157,8 +228,9 @@ export function App() {
     e.preventDefault(); if (!project || !content.trim() || inputBlocked) return;
     setBusy(true); setError('');
     try {
-      await api(`/projects/${project.id}/messages`, z.object({ runId: z.uuid(), revision: z.number() }), 'POST', { content, baseRevision: project.revision });
-      setContent(''); await refreshDetail(project.id);
+      if (messageAttempt.current?.projectId !== project.id || messageAttempt.current?.content !== content || messageAttempt.current?.revision !== project.revision) messageAttempt.current = { projectId: project.id, content, revision: project.revision, requestId: crypto.randomUUID() };
+      await api(`/projects/${project.id}/messages`, z.object({ runId: z.uuid(), revision: z.number() }), 'POST', { content, baseRevision: project.revision, requestId: messageAttempt.current.requestId });
+      messageAttempt.current = null; setContent(''); await refreshDetail(project.id);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -175,6 +247,15 @@ export function App() {
       const artifact = await api(`/projects/${project.id}/exports`, ArtifactSchema, 'POST');
       const link = document.createElement('a'); link.href = `/api/projects/${project.id}/artifacts/${artifact.id}`; link.download = artifact.name; link.click();
       setTab('files'); await refreshDetail(project.id);
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function exportDesign() {
+    if (!project || busy) return;
+    setBusy(true); setError('');
+    try {
+      await api(`/projects/${project.id}/design-exports`, z.object({ exportSnapshotId: z.uuid(), artifacts: z.array(ArtifactSchema) }), 'POST');
+      await refreshDetail(project.id);
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -209,8 +290,9 @@ export function App() {
         <section className={`chat-pane ${mobilePane === 'chat' ? 'mobile-visible' : ''}`} aria-label="需求对话">
           <div className="pane-heading"><div><MessageSquare size={17} /><h2>需求与对话</h2></div><span className="quiet-label">{project ? '自动保存到本机' : '从一个想法开始'}</span></div>
           <div className="chat-scroll">
-            {!detail?.messages.length ? <div className="welcome"><span className="welcome-tag"><span /> YOUR NEXT HARDWARE IDEA</span><div className="welcome-logo"><Logo /><span className="tiny-spark">+</span></div><h1>把想法，<br />接成电路<span>。</span></h1><p>描述你想实现的功能。<br />先理清需求，再走向器件、封装和真实图纸。</p><div className="prompt-cards">{prompts.map(prompt => <button key={prompt.label} onClick={() => selectPrompt(prompt)}><prompt.icon size={20} strokeWidth={1.6} /><span>{prompt.label}</span><ArrowUpRight size={15} /></button>)}</div><div className="scope-note"><ShieldCheck size={15} />本机工程 · 低压硬件 · 每一步有据可查</div></div> : <div className="messages"><div className="conversation-start"><span>工程已建立</span><span>{date(project!.createdAt)}</span></div>{detail.messages.map(message => <article key={message.id} className={`message ${message.role}`}><div className="message-meta">{message.role === 'user' ? <span className="user-avatar">你</span> : <Logo small />}<strong>{message.role === 'user' ? '你的需求' : '需求助手'}</strong><span>{revision(message.revision)}</span><time>{date(message.createdAt)}</time></div><div className="message-content">{message.content}</div>{message.role === 'user' && <div className="saved-note"><Check size={13} />已保存到工程修订</div>}</article>)}
+            {!detail?.messages.length ? <div className="welcome"><span className="welcome-tag"><span /> YOUR NEXT HARDWARE IDEA</span><div className="welcome-logo"><Logo /><span className="tiny-spark">+</span></div><h1>把想法，<br />接成电路<span>。</span></h1><p>描述你想实现的功能。<br />先理清需求，再走向器件、封装和真实图纸。</p><div className="prompt-cards">{prompts.map(prompt => <button key={prompt.label} onClick={() => selectPrompt(prompt)}><prompt.icon size={20} strokeWidth={1.6} /><span>{prompt.label}</span><ArrowUpRight size={15} /></button>)}</div><div className="scope-note"><ShieldCheck size={15} />本机工程 · 低压硬件 · 每一步有据可查</div></div> : <div className="messages"><div className="conversation-start"><span>工程已建立</span><span>{date(project!.createdAt)}</span></div>{detail.messages.map(message => <article key={message.id} className={`message ${message.role}`}><div className="message-meta">{message.role === 'user' ? <span className="user-avatar">你</span> : <Logo small />}<strong>{message.role === 'user' ? '你的消息' : '需求助手'}</strong><span>{revision(message.revision)}</span><time>{date(message.createdAt)}</time></div><div className="message-content">{message.content}</div>{message.role === 'user' && <div className="saved-note"><Check size={13} />原始消息已保存</div>}</article>)}
               {latest && <div className={`run-card ${latest.status}`}><div className="run-card-title">{activeRun ? <LoaderCircle size={17} className="spin" /> : latest.status === 'completed' ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}<strong>{latest.kind === 'research' ? '模块研究' : '需求对话'}</strong><span className="run-status">{statusLabels[latest.status]}</span><span className="quiet-label">{revision(latest.revision)}</span></div><p>{latest.reason ?? (latest.status === 'completed' ? '回复已保存，可进入方案页开始模块研究。嘉立创绘图尚未执行。' : latest.kind === 'research' ? '正在按模块查找器件、比较候选和整理资料…' : '正在根据当前需求整理回复…')}</p>{(latest.status === 'blocked' || activeRun) && <div className="run-card-actions">{latest.status === 'blocked' && <><button className="button small" disabled={busy} onClick={() => setShowSettings(true)}><Settings2 size={14} />连接设置</button><button className="button subtle small" disabled={busy} onClick={() => runAction(latest, 'resume')}><RotateCcw size={13} />{latest.kind === 'research' ? '恢复研究' : '恢复对话'}</button></>}<button className="button subtle small" disabled={busy} onClick={() => runAction(latest, 'cancel')}><Square size={12} />取消运行</button></div>}</div>}
+              {liveReply?.runId === latest?.id && liveReply?.text && !detail.messages.some(message => message.role === 'assistant' && message.runId === liveReply.runId) && <article className="message assistant streaming-message" aria-label="流式回复"><div className="message-meta"><Logo small /><strong>需求助手</strong><span>{activeRun ? '正在回复…' : '未完成的回复'}</span></div><div className="message-content">{liveReply.text}</div></article>}
               <ResearchActivity state={research} /><div className="next-step"><div className="next-step-icon"><Layers3 size={18} /></div><div><strong>研究与选型</strong><p>到方案页分发模块研究，或在器件页按完整型号查找；关键选择需集中确认。</p></div><button className="button subtle small" onClick={() => setTab('plan')}>查看方案</button></div><div ref={chatEnd} />
             </div>}
           </div>
@@ -218,22 +300,23 @@ export function App() {
         </section>
         <div className="split-handle" role="separator" aria-label="调整对话与工作区宽度" aria-orientation="vertical" tabIndex={0} aria-valuenow={Math.round(leftWidth)} aria-valuemin={35} aria-valuemax={65} onPointerDown={startDrag} onKeyDown={e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); const value = Math.max(35, Math.min(65, leftWidth + (e.key === 'ArrowRight' ? 2 : -2))); setLeftWidth(value); writeLocal('harder.split', String(value)); } }}><GripVertical size={14} /></div>
         <section className={`workspace-pane ${mobilePane === 'workspace' ? 'mobile-visible' : ''}`} aria-label="设计工作区"><div className="workspace-tabs" role="tablist" aria-label="工作区视图">{tabs.map(item => <button key={item.id} id={`tab-${item.id}`} role="tab" aria-selected={tab === item.id} aria-controls={`panel-${item.id}`} className={tab === item.id ? 'active' : ''} onClick={() => setTab(item.id)}><item.icon size={15} /><span>{item.label}</span></button>)}</div><div className="workspace-body" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+          {tab === 'power' && (project ? <PowerWorkspace key={project.id} project={project} onError={setError} onRefresh={() => refreshDetail(project.id)} onExpand={() => { setLeftWidth(35); writeLocal('harder.split', '35'); setMobilePane('workspace'); }} /> : <div className="panel-content"><div className="section-heading"><span className="eyebrow">HARDER POWER / POWER TREE</span><h2>Harder Power / 电源树</h2><p>导入真实连接或显式 JSON，建立整板电源图；未知项会保留，不会按网络名猜测。</p></div><EmptyState icon={Network} title="还没有电源工程">新建或打开工程后，从电源树读取嘉立创连接、编辑负载场景、运行全链分析并比较候选。</EmptyState></div>)}
           {tab === 'schematic' && <SchematicWorkspace key={project?.id ?? 'empty'} project={project} onRefresh={() => project ? refreshDetail(project.id) : Promise.resolve()} />}
-          {project && ['plan', 'parts', 'footprints'].includes(tab) && <ResearchWorkspace project={project} state={research} view={tab as 'plan' | 'parts' | 'footprints'} onRefresh={() => refreshDetail(project.id)} onSettings={() => setShowSettings(true)} onError={setError} onExpand={() => { setLeftWidth(35); writeLocal('harder.split', '35'); }} busyRun={!!activeRun || !!latest?.recoveryRequired} />}
+          {project && ['plan', 'parts', 'footprints'].includes(tab) && <ResearchWorkspace project={project} inputSummary={detail?.messages.filter(m => m.role === 'user').map(m => m.content).join('\n\n') ?? ''} state={research} view={tab as 'plan' | 'parts' | 'footprints'} onRefresh={() => refreshDetail(project.id)} onSettings={() => setShowSettings(true)} onError={setError} onExpand={() => { setLeftWidth(35); writeLocal('harder.split', '35'); }} busyRun={!!activeRun || !!latest?.recoveryRequired} />}
           {tab === 'plan' && !project && <div className="panel-content"><div className="section-heading"><span className="eyebrow">DESIGN BRIEF</span><h2>从需求建立设计基线</h2><p>记录确定的条件，保留尚待研究的选择。</p></div><EmptyState icon={FileText} title="还没有设计需求">新建工程后，你的需求和每次修订会保存在这里。</EmptyState></div>}
           {tab === 'parts' && !project && <div className="panel-content"><div className="section-heading"><span className="eyebrow">BILL OF MATERIALS</span><h2>让每个型号都有依据</h2><p>完整 MPN、资料来源与封装核验将一同记录。</p></div><div className="table-header"><span>器件 / 完整型号</span><span>封装</span><span>核验状态</span></div><EmptyState icon={Cpu} title="器件研究尚未开始">先新建或打开工程，再查找实际库器件并启动模块研究。</EmptyState><div className="info-note"><ShieldCheck size={17} /><p>指定型号会保留为约束；缺少资料或封装的候选会保持待核验。</p></div></div>}
           {tab === 'footprints' && !project && <div className="panel-content"><div className="section-heading"><span className="eyebrow">PACKAGE VERIFICATION</span><h2>从符号，到真实焊盘</h2><p>封装关联与引脚映射共同构成器件绑定。</p></div><EmptyState icon={Box} title="暂无已核验的封装">选型后将核对完整型号后缀、焊盘、第一脚、尺寸与映射，当前没有封装核验结果。</EmptyState><div className="binding-chain"><span>完整型号</span><ChevronRight size={14} /><span>符号引脚</span><ChevronRight size={14} /><span>封装焊盘</span></div><div className="info-note"><AlertCircle size={17} /><p>存在封装名称或库 UUID，不代表引脚与焊盘已经核验。</p></div></div>}
           {tab === 'issues' && <div className="panel-content"><div className="section-heading"><span className="eyebrow">DESIGN CHECKS</span><h2>检查有结果，也有来源</h2><p>连接、选型、封装与图面分别核验。</p></div><div className="check-summary"><ShieldCheck size={19} /><strong>检查尚未运行</strong><span className="muted-tag">未执行</span></div><EmptyState icon={ShieldCheck} title="等待实际工程快照">真实网表、DRC 和封装结果尚未接入，当前不能判定电路是否通过检查。</EmptyState><div className="check-categories">{['电气连接', '器件参数', '封装映射', '图面布局'].map(name => <div key={name}><span>{name}</span><small>未执行</small></div>)}</div></div>}
-          {tab === 'files' && <div className="panel-content"><div className="section-heading"><span className="eyebrow">PROJECT ARTIFACTS</span><h2>留下一份可追溯的记录</h2><p>文件绑定实际生成时间与需求修订。</p></div>{detail?.artifacts.length ? <div className="artifact-list">{detail.artifacts.map(file => <div className="artifact" key={file.id}><span className="file-icon"><FileText size={21} /></span><div><strong>{file.name}</strong><small>{revision(file.revision)} · {date(file.createdAt)} · {(file.size / 1024).toFixed(1)} KB</small><p>{file.kind === 'schematic-svg' ? '嘉立创实际 SVG · 网络与封装尚未检查' : '本机需求记录 · 包含消息、修订与运行状态'}</p></div><a className="button small" href={`/api/projects/${file.projectId}/artifacts/${file.id}`} download={file.name} aria-label={`下载 ${file.name}`}><Download size={14} />下载</a></div>)}</div> : <EmptyState icon={FolderOpen} title="暂无生成文件">可导出已保存的需求记录，或在原理图页读取嘉立创实际 SVG。原生工程、BOM 和检查报告仍待对应流程。</EmptyState>}<button className="button full" disabled={!project || busy} onClick={exportProject}><Download size={16} />导出当前需求 JSON</button><div className="info-note"><FileText size={17} /><p>JSON 和 SVG 快照分别记录需求与宿主图纸；原生工程备份、网表及封装检查尚未执行。</p></div></div>}
+          {tab === 'files' && <div className="panel-content"><div className="section-heading"><span className="eyebrow">PROJECT ARTIFACTS</span><h2>留下一份可追溯的记录</h2><p>文件绑定实际生成时间与需求修订。</p></div>{detail?.artifacts.length ? <div className="artifact-list">{detail.artifacts.map(file => <div className="artifact" key={file.id}><span className="file-icon"><FileText size={21} /></span><div><strong>{file.name}</strong><small>{revision(file.revision)} · {date(file.createdAt)} · {(file.size / 1024).toFixed(1)} KB</small><p>{file.kind === 'schematic-svg' ? '嘉立创实际 SVG · 网络与封装尚未检查' : file.kind.startsWith('design-') ? '同一快照的设计摘要 · 包含有效规则和绘图前置检查' : '本机需求记录 · 包含消息、修订与运行状态'}</p></div><a className="button small" href={`/api/projects/${file.projectId}/artifacts/${file.id}`} download={file.name} aria-label={`下载 ${file.name}`}><Download size={14} />下载</a></div>)}</div> : <EmptyState icon={FolderOpen} title="暂无生成文件">可导出已保存的需求记录，或在原理图页读取嘉立创实际 SVG。原生工程、BOM 和检查报告仍待对应流程。</EmptyState>}<button className="button full" disabled={!project || busy} onClick={exportProject}><Download size={16} />导出当前需求 JSON</button><button className="button full" disabled={!project || busy} onClick={exportDesign}><FileText size={16} />导出设计摘要 JSON / Markdown</button><div className="info-note"><FileText size={17} /><p>JSON 和 SVG 快照分别记录需求与宿主图纸；原生工程备份、网表及封装检查尚未执行。</p></div></div>}
         </div><div className="integration-strip"><button onClick={() => setShowSettings(true)}><span className={`status-dot ${capabilities?.model.status === 'verified' ? 'green' : ''}`} /><span>模型</span><strong>{capabilities?.model.status === 'verified' ? '工具调用已验证' : capabilities?.model.status === 'unconfigured' ? '未配置' : '待验证'}</strong><ArrowUpRight size={12} /></button><button onClick={() => setShowSettings(true)}><span className={`status-dot ${capabilities?.eda.status === 'blocked' ? 'amber' : ''}`} /><span>嘉立创</span><strong>{capabilities?.eda.version ? `v${capabilities.eda.version}` : '待配置'}</strong><span className="quiet-label">{capabilities?.eda.status === 'blocked' ? '版本不满足' : detail?.artifacts.some(f => f.kind === 'schematic-svg' && f.source === 'eda') ? 'SVG 已读取' : 'CLI 未验证'}</span></button></div></section>
       </div>
       <footer className="app-footer"><span><Logo small /><strong>HARDER</strong><span>硬件 Agent 工作台</span></span><span>本机模式<span className="footer-dot">·</span>数据保存在当前电脑<span className="footer-dot">·</span><span className="version-text">v0.1.0</span></span></footer>
     </div>
     {newProject && <Dialog title="新建硬件工程" subtitle="先给这个想法一个名字，需求可以随时补充。" onClose={closeNew}><form onSubmit={createProject}><label className="field">工程名称<input value={newProject.name} required maxLength={80} placeholder="例如：环境温度采集板" onChange={e => setNewProject({ ...newProject, name: e.target.value })} /></label><label className="field">初始需求<span className="optional">可选</span><textarea rows={5} value={newProject.content} maxLength={12000} placeholder="用途、供电、接口，以及已确定的型号或参数…" onChange={e => setNewProject({ ...newProject, content: e.target.value })} /></label><div className="dialog-note"><FolderOpen size={16} />建立本机需求记录，嘉立创工程将在绘图阶段创建。</div><div className="dialog-actions"><button className="button" type="button" onClick={closeNew}>取消</button><button className="button primary" disabled={busy || !newProject.name.trim()} type="submit">{busy ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}建立工程</button></div></form></Dialog>}
-    {showSettings && <SettingsDialog onClose={closeSettings} capabilities={capabilities} refresh={refreshCapabilities} onError={message => setError(message)} />}
+    {showSettings && <SettingsDialog onClose={closeSettings} capabilities={capabilities} refresh={refreshCapabilities} onError={message => setError(message)} project={project ?? null} busyRun={!!activeRun || !!latest?.recoveryRequired} onApplied={() => project ? refreshDetail(project.id) : Promise.resolve()} />}
   </div>;
 }
 
-function SettingsDialog({ onClose, capabilities, refresh, onError }: { onClose: () => void; capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void }) {
-  return <Dialog title="连接与设置" subtitle="选择 API 协议，填写地址与密钥，获取模型后直接使用。" onClose={onClose} wide><SettingsBody onClose={onClose} capabilities={capabilities} refresh={refresh} onError={onError} /></Dialog>;
+function SettingsDialog(props: { onClose: () => void; capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void; project: Project | null; busyRun: boolean; onApplied: () => Promise<void> }) {
+  return <Dialog title="连接与设置" subtitle="配置模型、客户端和自己的设计偏好。" onClose={props.onClose} wide movable><SettingsBody {...props} /></Dialog>;
 }

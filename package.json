@@ -13,7 +13,11 @@
     "start": "node apps/server/dist/index.js",
     "test:browser": "python tests/browser_smoke.py",
     "test:research-browser": "python tests/research_browser.py",
-    "test:model-settings-browser": "python tests/model_settings_browser.py"
+    "test:model-settings-browser": "python tests/model_settings_browser.py",
+    "test:design-settings-browser": "python -B tests/design_settings_browser.py",
+    "test:streaming-browser": "python -B tests/streaming_browser.py",
+    "test:power-browser": "python -B tests/power_browser.py",
+    "test:power-engine": "node --import tsx scripts/power-engine-check.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

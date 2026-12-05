@@ -1,0 +1,606 @@
+{
+  "format": "harderagent-eda-connectivity-v1",
+  "source": "json_import",
+  "capturedAt": "2026-12-05T08:00:00.000Z",
+  "originLabel": "验收夹具：多级 Buck/LDO/负载开关",
+  "netlistFormat": "harderagent-import-v1",
+  "sourceHash": "15ba24810379bca27e2e5ac4ec1b414c5c7ff4847548b3fd065eff540e4bfee4",
+  "host": {
+    "sessionId": null,
+    "hostProjectUuid": null,
+    "hostProjectName": null,
+    "pages": []
+  },
+  "components": [
+    {
+      "hostId": "page-main:J1",
+      "rawPrimitiveId": "J1",
+      "refdes": "J1",
+      "name": "12V 输入连接器",
+      "mpn": "EXT-12V",
+      "kind": "external_source",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "VOUT",
+          "net": "VIN_12",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "outputVoltageV": 12,
+        "maxCurrentA": 3,
+        "conditions": "实验夹具，非实物测量"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "0ee8a061dde8542c482e83171d34f2088af26203c5d1d83b6b7d2540765cbad2"
+    },
+    {
+      "hostId": "page-main:C3",
+      "rawPrimitiveId": "C3",
+      "refdes": "C3",
+      "name": "10uF 25V",
+      "mpn": "GRM188R61E106K",
+      "kind": "capacitor",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "VIN_12",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "capacitanceF": 0.00001,
+        "ratedVoltageV": 25,
+        "esrOhm": 0.01,
+        "eslH": 1e-9,
+        "tolerancePct": 20,
+        "tempDeratingPct": 10,
+        "biasDeratingPct": 20,
+        "conditions": "25V 10uF X5R"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "78b57858a034c3d5f030c5ec38ccf81d7f3602ae3188646db3d8b51a8e7f2b24"
+    },
+    {
+      "hostId": "page-main:U1",
+      "rawPrimitiveId": "U1",
+      "refdes": "U1",
+      "name": "TPS54331 Buck",
+      "mpn": "TPS54331",
+      "kind": "buck",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "2",
+          "name": "VIN",
+          "net": "VIN_12",
+          "noConnect": false
+        },
+        {
+          "number": "8",
+          "name": "SW",
+          "net": "SW_5",
+          "noConnect": false
+        },
+        {
+          "number": "5",
+          "name": "FB",
+          "net": "FB_5",
+          "noConnect": false
+        },
+        {
+          "number": "3",
+          "name": "EN",
+          "net": "EN_5",
+          "noConnect": false
+        },
+        {
+          "number": "6",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        },
+        {
+          "number": "4",
+          "name": "PGOOD",
+          "net": "PG_5",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "vinMinV": 4.5,
+        "vinMaxV": 28,
+        "voutV": 5,
+        "ioutMaxA": 3,
+        "efficiency": 0.9,
+        "idleLossW": 0.1,
+        "fswHz": 570000,
+        "uvloV": 4.2,
+        "softStartMs": 2,
+        "thetaJaCPerW": 40,
+        "tjMaxC": 125,
+        "powerGoodDelayMs": 5,
+        "enableDelayMs": 1,
+        "droopMaxV": 0.15,
+        "rippleMaxV": 0.05,
+        "overshootMaxV": 0.2,
+        "maxInrushA": 2,
+        "maxStartupMs": 5,
+        "maxJunctionC": 110,
+        "minPhaseMarginDeg": 45,
+        "minGainMarginDb": 8,
+        "controllerResponseTimeS": 0.00001,
+        "controllerResponseSource": "user",
+        "conditions": "测试模板数据，非实测"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "9de73a252fae440e816ef9b57d81767008bf8eb2a3ee69e6bd3deff52efda43f"
+    },
+    {
+      "hostId": "page-main:L1",
+      "rawPrimitiveId": "L1",
+      "refdes": "L1",
+      "name": "4.7uH 电感",
+      "mpn": "XAL5030-472",
+      "kind": "inductor",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "SW_5",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "VOUT_5",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "inductanceH": 0.0000047,
+        "saturationCurrentA": 5,
+        "rmsCurrentA": 4.5,
+        "dcrOhm": 0.02,
+        "conditions": "25°C，饱和电流按 10% 电感下降"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "31719bdbd39132ca598a599b854a1cf94330ff64ee566f541f12f616523d6b0a"
+    },
+    {
+      "hostId": "page-main:C1",
+      "rawPrimitiveId": "C1",
+      "refdes": "C1",
+      "name": "100uF 10V",
+      "mpn": "GRM32ER61A107M",
+      "kind": "capacitor",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "VOUT_5",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "capacitanceF": 0.0001,
+        "ratedVoltageV": 10,
+        "esrOhm": 0.003,
+        "eslH": 1e-9,
+        "tolerancePct": 20,
+        "tempDeratingPct": 10,
+        "biasDeratingPct": 20,
+        "conditions": "10V 100uF X5R"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "dbd3922f1111ff89416409f351e4675003c8a5e7ba71905fab0434022118cf33"
+    },
+    {
+      "hostId": "page-main:U2",
+      "rawPrimitiveId": "U2",
+      "refdes": "U2",
+      "name": "TLV1117 LDO",
+      "mpn": "TLV1117-33",
+      "kind": "ldo",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "3",
+          "name": "VIN",
+          "net": "VOUT_5",
+          "noConnect": false
+        },
+        {
+          "number": "1",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "VOUT",
+          "net": "VOUT_3V3",
+          "noConnect": false
+        },
+        {
+          "number": "4",
+          "name": "EN",
+          "net": "PG_5",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "vinMinV": 4.75,
+        "vinMaxV": 5.5,
+        "voutV": 3.3,
+        "ioutMaxA": 1,
+        "dropoutV": 0.35,
+        "quiescentCurrentA": 0.0005,
+        "softStartMs": 0.5,
+        "thetaJaCPerW": 50,
+        "tjMaxC": 125,
+        "droopMaxV": 0.1,
+        "maxInrushA": 1.5,
+        "maxJunctionC": 110,
+        "controllerResponseTimeS": 0.00001,
+        "controllerResponseSource": "user",
+        "conditions": "LDO 模板数据，非实测"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "ed34cced01433864dd24154777c8e4c890babd6873f2bc748b1f7751269e90b9"
+    },
+    {
+      "hostId": "page-main:C2",
+      "rawPrimitiveId": "C2",
+      "refdes": "C2",
+      "name": "47uF 6.3V",
+      "mpn": "GRM31CR60J476M",
+      "kind": "capacitor",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "VOUT_3V3",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "capacitanceF": 0.000047,
+        "ratedVoltageV": 6.3,
+        "esrOhm": 0.005,
+        "eslH": 1e-9,
+        "tolerancePct": 20,
+        "tempDeratingPct": 10,
+        "biasDeratingPct": 15,
+        "unlocked": true,
+        "conditions": "6.3V 47uF X5R"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "c262a49c66df9d4162ab710e882ae5054337232a9eaeba7e506f044b5d0df3f7"
+    },
+    {
+      "hostId": "page-main:C4",
+      "rawPrimitiveId": "C4",
+      "refdes": "C4",
+      "name": "10uF 6.3V 负载侧",
+      "mpn": "GRM188R60J106M",
+      "kind": "capacitor",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "VOUT_3V3_SW",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "capacitanceF": 0.00001,
+        "ratedVoltageV": 6.3,
+        "esrOhm": 0.01,
+        "eslH": 1e-9,
+        "tolerancePct": 20,
+        "tempDeratingPct": 10,
+        "biasDeratingPct": 15,
+        "conditions": "6.3V 10uF X5R"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "482c5900e8cf4768c9fff9551e19835696b3ed71bec06a76464f0a2e190e867d"
+    },
+    {
+      "hostId": "page-main:U3",
+      "rawPrimitiveId": "U3",
+      "refdes": "U3",
+      "name": "TPS22918 负载开关",
+      "mpn": "TPS22918",
+      "kind": "load_switch",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "5",
+          "name": "VIN",
+          "net": "VOUT_3V3",
+          "noConnect": false
+        },
+        {
+          "number": "1",
+          "name": "VOUT",
+          "net": "VOUT_3V3_SW",
+          "noConnect": false
+        },
+        {
+          "number": "3",
+          "name": "ON",
+          "net": "EN_SW",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        },
+        {
+          "number": "4",
+          "name": "PGOOD",
+          "net": "PG_SW",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "vinMinV": 1,
+        "vinMaxV": 5.5,
+        "voutV": 3.3,
+        "ioutMaxA": 2,
+        "quiescentCurrentA": 0.00002,
+        "softStartMs": 1,
+        "thetaJaCPerW": 100,
+        "tjMaxC": 125,
+        "conditions": "负载开关模板"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "73d1e08fb76da47238fc4b8784ddff4779ca35e9dbca4acff9fcdc578c93f543"
+    },
+    {
+      "hostId": "page-main:R2",
+      "rawPrimitiveId": "R2",
+      "refdes": "R2",
+      "name": "MCU 负载",
+      "mpn": "LOAD-MCU",
+      "kind": "load",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "IN",
+          "net": "VOUT_3V3",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "currentA": 0.1,
+        "conditions": "已知 MCU 平均负载"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "5fa62770eb957b762ecc7365b51e5756e020108cbfe18622b039110b21371c58"
+    },
+    {
+      "hostId": "page-main:R3",
+      "rawPrimitiveId": "R3",
+      "refdes": "R3",
+      "name": "传感器负载",
+      "mpn": "LOAD-SENSOR",
+      "kind": "load",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "IN",
+          "net": "VOUT_3V3_SW",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "currentA": 0.2,
+        "conditions": "传感器峰值由场景配置"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "f912a4fd26d6076d7c83efff293d7ea66996bfc2e9f9c68f3a2e9e7c84ce8943"
+    },
+    {
+      "hostId": "page-main:R4",
+      "rawPrimitiveId": "R4",
+      "refdes": "R4",
+      "name": "5V 外设负载",
+      "mpn": "LOAD-5V",
+      "kind": "load",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "IN",
+          "net": "VOUT_5",
+          "noConnect": false
+        },
+        {
+          "number": "2",
+          "name": "GND",
+          "net": "GND",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "currentA": 0.2,
+        "conditions": "5V 外设已知负载"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "5398163d685395c681affd261bce11b716edef63cacb1af13ca4e3ffed46e264"
+    },
+    {
+      "hostId": "page-main:TP1",
+      "rawPrimitiveId": "TP1",
+      "refdes": "TP1",
+      "name": "5V 测量点",
+      "mpn": "TP",
+      "kind": "test_point",
+      "kindSource": "template",
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "net": "VOUT_5",
+          "noConnect": false
+        }
+      ],
+      "properties": {
+        "measurementBandwidthHz": 20000000,
+        "measurementPoint": "C1 焊盘"
+      },
+      "pageUuid": "page-main",
+      "schematicUuid": "sch-main",
+      "library": {
+        "libraryUuid": null,
+        "deviceUuid": null,
+        "symbolUuid": null,
+        "footprintUuid": null
+      },
+      "sourceHash": "f17c171ce501a90d71a5ab5ef5b53da3f47b020cce182a261af3be40899a6088"
+    }
+  ],
+  "warnings": [
+    "显式 JSON 测试夹具；不是嘉立创实时读取"
+  ]
+}

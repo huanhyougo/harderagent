@@ -3,7 +3,12 @@ node_modules/
 dist/
 build/
 coverage/
+__pycache__/
 *.tsbuildinfo
+
+# Local validation artifacts and isolated build scratch space
+/.harder-validation/
+/.tmp-build/
 
 # Local project data, runtime files, and service credentials
 /data/

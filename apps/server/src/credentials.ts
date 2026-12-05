@@ -49,6 +49,15 @@ export class Credentials {
     return profile === this.fallback.profile ? this.fallback.key : '';
   }
   hide(text: string) { for (const key of this.known) text = redact(text, key); return text; }
+  hidePartial(text: string) {
+    const hidden = this.hide(text);
+    let end = hidden.length;
+    // A credential may straddle deltas. Hold its possible prefix until it can be safely redacted.
+    for (const key of this.known) for (let length = Math.min(key.length - 1, hidden.length); length > 0; length--) {
+      if (hidden.endsWith(key.slice(0, length))) { end = Math.min(end, hidden.length - length); break; }
+    }
+    return hidden.slice(0, end);
+  }
   private async aesKey(create = false): Promise<Buffer> {
     if (this.localKey) return this.localKey;
     const file = join(this.directory, 'credentials.key');

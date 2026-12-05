@@ -8,8 +8,9 @@ import { join } from 'node:path';
 import { createApp } from '../apps/server/src/app.ts';
 import { Store } from '../apps/server/src/store.ts';
 import { completion, probeModel, listModels } from '@harderagent/agent';
-import { SettingsSchema, type Settings } from '@harderagent/contracts';
+import { SettingsSchema, MODEL_TOKEN_LIMITS, type Settings } from '@harderagent/contracts';
 import { modelReply, samplePlan, testParts, call } from './research-fixtures.ts';
+import { sendModel } from './model-stream-fixtures.ts';
 
 const defaults: Settings = { modelProtocol: 'openai', modelBaseUrl: 'https://api.openai.com/v1', modelName: '', cliPath: '' };
 const fakeKey = 'test-settings-key-only';
@@ -22,14 +23,17 @@ async function directory(t: TestContext) {
 async function upstream(t: TestContext, handler: (req: IncomingMessage, res: ServerResponse, body: any) => void | Promise<void>) {
   const errors: unknown[] = [];
   const server = createServer(async (req, res) => {
-    try { let raw = ''; for await (const chunk of req) raw += chunk; await handler(req, res, raw ? JSON.parse(raw) : undefined); }
+    try { let raw = ''; for await (const chunk of req) raw += chunk; const body = raw ? JSON.parse(raw) : undefined; if (req.method === 'POST') assert.equal(body.stream, true); await handler(req, res, body); }
     catch (error) { errors.push(error); if (!res.destroyed) { res.statusCode = 500; res.end('{}'); } }
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(async () => { server.closeAllConnections(); await new Promise<void>(r => server.close(() => r())); assert.deepEqual(errors, []); });
   return `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 }
-function send(res: ServerResponse, value: unknown) { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value)); }
+function send(res: ServerResponse, value: any) {
+  if (value?.choices || Array.isArray(value?.content)) return sendModel(res, value);
+  res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(value));
+}
 async function appFixture(t: TestContext, dataDir: string, settings = defaults, apiKey?: string) {
   const context = await createApp({ dataDir, settings, apiKey, modelTimeoutMs: 3000 });
   cleanup.get(dataDir)!.push(context.app); return context;
@@ -206,7 +210,7 @@ test('newly saved Anthropic configuration drives chat dispatch, planning and all
   const dir = await directory(t);
   const { app, store, research } = await createApp({ dataDir: dir, settings: defaults, partsProvider: testParts, researchSource: 'test', modelTimeoutMs: 3000 });
   cleanup.get(dir)!.push(app);
-  assert.equal((await app.inject({ method: 'PUT', url: '/api/settings', payload: { ...defaults, modelProtocol: 'anthropic', modelBaseUrl: url, modelName: 'claude-fixture', apiKey: fakeKey } })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'PUT', url: '/api/settings', payload: { ...defaults, modelProtocol: 'anthropic', modelBaseUrl: url, modelName: 'claude-fixture', modelContextTokens: 65536, modelMaxOutputTokens: 2048, apiKey: fakeKey } })).statusCode, 200);
   const project = store.createProject('Anthropic research test');
   const submitted = await app.inject({ method: 'POST', url: `/api/projects/${project.id}/messages`, payload: { content: '研究指定 STM32G474RET6、供电及温度采集', baseRevision: 0 } });
   await wait(() => store.run(submitted.json().runId).status === 'completed');
@@ -216,4 +220,66 @@ test('newly saved Anthropic configuration drives chat dispatch, planning and all
   assert.ok(requests.some(r => r.tools.some((tool: any) => tool.name === 'submit_plan')));
   assert.ok(requests.filter(r => r.tools.some((tool: any) => tool.name === 'parts_search')).length >= 10);
   assert.ok(requests.every(r => r.model === 'claude-fixture'));
+  assert.ok(requests.every(r => r.max_tokens === 2048), 'chat, planning and module research use the saved output limit');
+});
+
+test('token settings validate their ranges and input reserve, persist across restart and keep legacy settings usable', async t => {
+  const dir = await directory(t); let { app, store } = await appFixture(t, dir, defaults, fakeKey);
+  assert.deepEqual(store.settings(), defaults, 'old settings remain valid and use runtime defaults');
+  assert.equal(MODEL_TOKEN_LIMITS.context.default, 128000); assert.equal(MODEL_TOKEN_LIMITS.output.default, 4096);
+  const configured = { ...defaults, modelContextTokens: 65536, modelMaxOutputTokens: 8192 };
+  const saved = await app.inject({ method: 'PUT', url: '/api/settings', payload: { ...configured, apiKey: fakeKey } });
+  assert.equal(saved.statusCode, 200); assert.deepEqual(saved.json().settings, configured);
+  for (const patch of [
+    { modelContextTokens: 4095 }, { modelContextTokens: 2000001 }, { modelContextTokens: 65536.5 },
+    { modelMaxOutputTokens: 255 }, { modelMaxOutputTokens: 131073 }, { modelMaxOutputTokens: 1024.5 },
+    { modelContextTokens: 8192, modelMaxOutputTokens: 8192 }, { modelContextTokens: 8192, modelMaxOutputTokens: 16384 },
+    { modelContextTokens: '65536' }, { modelMaxOutputTokens: null },
+  ]) {
+    const response = await app.inject({ method: 'PUT', url: '/api/settings', payload: { ...configured, ...patch } });
+    assert.equal(response.statusCode, 400); assert.deepEqual(store.settings(), configured);
+  }
+  await app.close(); ({ app, store } = await appFixture(t, dir));
+  const result = (await app.inject('/api/settings')).json();
+  assert.deepEqual(result.settings, configured); assert.equal(result.keyConfigured, true);
+  assert.ok(!JSON.stringify(result).includes(fakeKey));
+});
+
+test('both streaming protocols send the configured output limit and trim whole older turns while retaining current tool pairs', async t => {
+  const requests: any[] = [], rules = '必须保留当前工程规则', current = '当前需求不能被截断';
+  const url = await upstream(t, (req, res, body) => {
+    requests.push(body); assert.equal(body.max_tokens, 1024);
+    assert.equal(body.modelContextTokens, undefined); assert.equal(body.modelMaxOutputTokens, undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify(body), 'utf8') + 1024 + body.max_tokens <= 8192);
+    const serialized = JSON.stringify(body);
+    assert.ok(!serialized.includes('旧历史')); assert.ok(!serialized.includes('旧回复'));
+    assert.ok(serialized.includes(rules)); assert.ok(serialized.includes(current));
+    assert.ok(serialized.includes('current-call')); assert.ok(serialized.includes('current-tool-result'));
+    assert.ok(serialized.includes('current-tool-schema'));
+    send(res, req.url === '/v1/messages' ? { content: [{ type: 'text', text: '完成' }] } : { choices: [{ message: { content: '完成' } }] });
+  });
+  const messages = [{ role: 'system', content: rules }, { role: 'user', content: '旧历史'.repeat(3000) }, { role: 'assistant', content: '旧回复' },
+    { role: 'user', content: current }, { role: 'assistant', content: null, tool_calls: [{ id: 'current-call', type: 'function' as const, function: { name: 'read', arguments: '{}' } }] },
+    { role: 'tool', tool_call_id: 'current-call', content: 'current-tool-result' }];
+  const tools = [{ type: 'function', function: { name: 'read', description: 'current-tool-schema', parameters: { type: 'object' } } }];
+  for (const modelProtocol of ['openai', 'anthropic'] as const) {
+    const response = await completion({ settings: { ...defaults, modelProtocol, modelBaseUrl: url, modelName: 'test', modelContextTokens: 8192, modelMaxOutputTokens: 1024 }, apiKey: fakeKey }, messages, tools);
+    assert.equal(response.content, '完成');
+  }
+  assert.equal(requests.length, 2); assert.equal(messages.length, 6, 'budgeting does not mutate the source transcript');
+});
+
+test('context budgeting includes mandatory system data, tool results and schemas and rejects overflow before sending', async t => {
+  let requests = 0;
+  const url = await upstream(t, (_req, res) => { requests++; send(res, { choices: [{ message: { content: 'must not run' } }] }); });
+  const options = { settings: { ...defaults, modelBaseUrl: url, modelContextTokens: 8192, modelMaxOutputTokens: 1024 }, apiKey: fakeKey };
+  const large = '必要信息'.repeat(3000);
+  const cases = [
+    { messages: [{ role: 'system', content: large }, { role: 'user', content: '当前需求' }], tools: [] },
+    { messages: [{ role: 'user', content: large }], tools: [] },
+    { messages: [{ role: 'user', content: '当前需求' }, { role: 'tool', tool_call_id: 'current', content: large }], tools: [] },
+    { messages: [{ role: 'user', content: '当前需求' }], tools: [{ type: 'function', function: { name: 'read', description: large, parameters: { type: 'object' } } }] },
+  ];
+  for (const fixture of cases) await assert.rejects(completion(options, fixture.messages, fixture.tools), { code: 'model_context_limit' });
+  assert.equal(requests, 0);
 });

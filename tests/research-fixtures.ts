@@ -11,10 +11,10 @@ export const samplePlan: ResearchPlan = {
     { key: 'connector', title: '连接器', objective: '比较连接器与实际封装关联。', queries: ['TEST-CONNECTOR-A', 'TEST-CONNECTOR-B'], lockedMpns: [], dependencies: [] },
   ],
   interfaces: [
-    { from: 'power', to: 'mcu', label: '主控供电', voltage: 3.3, source: 'proposed' },
-    { from: 'power', to: 'sensor', label: '传感器供电', voltage: 3.3, source: 'proposed' },
-    { from: 'mcu', to: 'sensor', label: 'I²C', voltage: 3.3, source: 'proposed' },
-    { from: 'mcu', to: 'uart', label: 'UART', voltage: 3.3, source: 'proposed' },
+    { from: 'power', to: 'mcu', label: '主控供电', voltage: 3.3, source: 'proposed', type: 'power' },
+    { from: 'power', to: 'sensor', label: '传感器供电', voltage: 3.3, source: 'proposed', type: 'power' },
+    { from: 'mcu', to: 'sensor', label: 'I²C', voltage: 3.3, source: 'proposed', type: 'digital', direction: 'bidirectional' },
+    { from: 'mcu', to: 'uart', label: 'UART', voltage: 3.3, source: 'proposed', type: 'digital' },
   ],
   questions: [
     { question: '辅助供电模块输入是多少？', recommendation: '测试夹具建议 5 V。', basis: '测试用输入范围为 2–5.5 V，非真实器件证据。', validation: { kind: 'supply_voltage', moduleKey: 'power' } },
@@ -46,7 +46,24 @@ export function modelReply(body: any): any {
     const last = body.messages.at(-1);
     if (last.role !== 'tool') return call('read_project', {});
     const result = JSON.parse(last.content);
-    if (result.project) return call('request_research', { revision: result.project.revision });
+    if (result.project) {
+      const input = result.requirements?.pendingInput;
+      if (input) {
+        const modifies = !result.requirements.items.length || input.content.includes('新增要求');
+        return call('propose_requirements', { inputId: input.id, baseRevision: result.project.revision,
+          classification: modifies ? 'requirement_change' : 'continue', changes: modifies ? [{ operation: 'upsert', item: {
+            key: result.requirements.items.length ? 'sensor.range' : 'design.scope', name: result.requirements.items.length ? '温度量程' : '设计范围', moduleKey: null,
+            category: 'scope', value: input.content, unit: null, originalText: input.content, conditions: '',
+            source: { kind: 'user_message', referenceId: input.id, quote: input.content, page: null, formula: null, inputItemIds: [] },
+            locked: true, acceptance: 'specified', verification: 'unverified', verificationMethod: 'unspecified',
+          } }] : [] });
+      }
+      return call('request_research', { revision: result.project.revision });
+    }
+    if (result.classification) {
+      const context = body.messages.filter((m: any) => m.role === 'tool').map((m: any) => JSON.parse(m.content)).find((m: any) => m.project);
+      return call('request_research', { revision: context.project.revision });
+    }
     return { choices: [{ message: { content: '自动化测试替身：即将按模块启动研究，尚未确认选型或绘图。' } }] };
   }
   if (body.tools.some((tool: any) => tool.function.name === 'submit_plan')) return call('submit_plan', samplePlan);
