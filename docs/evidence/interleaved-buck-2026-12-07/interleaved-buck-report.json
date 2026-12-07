@@ -1,0 +1,86 @@
+{
+  "trialA_realArchiveProject": {
+    "id": "aa2ca278-19de-4e91-9ffc-13e4b23527d4",
+    "name": "交buccknew · 真板实测"
+  },
+  "trialB_aiInterleavedBuckProject": {
+    "id": "4a1890d8-d456-4e99-b5f2-71c149d8e155",
+    "name": "两相交错 Buck · AI全链路实测",
+    "revision": 1,
+    "stage": "delivery",
+    "schematic": {
+      "placedCount": 16,
+      "netCount": 17,
+      "netlistVerified": true,
+      "drcViolationCount": 3,
+      "unmatchedRequestedPins": []
+    },
+    "pcb": {
+      "boardWidthMm": 70,
+      "boardHeightMm": 52,
+      "componentCount": 16,
+      "padCount": 119,
+      "trackCount": 346,
+      "viaCount": 43,
+      "pours": [
+        {
+          "layer": "top",
+          "net": "GND",
+          "insetMm": 0.4,
+          "status": "rebuilt",
+          "fillCount": 2
+        },
+        {
+          "layer": "bottom",
+          "net": "GND",
+          "insetMm": 0.4,
+          "status": "rebuilt",
+          "fillCount": 2
+        }
+      ],
+      "ratlineCount": 0,
+      "routeState": "completed",
+      "drc": {
+        "passed": true,
+        "categoryCount": 0,
+        "items": []
+      }
+    },
+    "manufacturing": {
+      "ready": true,
+      "bomRowCount": 9,
+      "cplRowCount": 16,
+      "missingLcscRefdes": [],
+      "dfmWarnings": [],
+      "bomArtifactId": "2fe383e2-9a7e-42e5-b07c-a306a1ee4a9a",
+      "cplArtifactId": "66f6451f-8660-43d0-857d-f27d8e354cee"
+    },
+    "power": {
+      "designStale": false,
+      "designRevision": 4,
+      "analyses": [
+        {
+          "engine": "analytical",
+          "status": "completed",
+          "error": null,
+          "metrics": null
+        },
+        {
+          "engine": "analytical",
+          "status": "completed",
+          "error": null,
+          "metrics": null
+        }
+      ],
+      "optimizationRuns": [
+        {
+          "status": "unknown",
+          "bestProposal": "C2 → GRM21BR61C226ME44L",
+          "summary": "候选未改善最差节点跌落。",
+          "closedLoopComparison": null
+        }
+      ],
+      "appliedChangesCount": 0
+    }
+  }
+}

@@ -6,7 +6,7 @@ import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promi
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { z } from 'zod';
-import { LibraryError } from './parts.js';
+import { enqueueEda, LibraryError } from './parts.js';
 
 const execute = promisify(execFile);
 
@@ -746,26 +746,28 @@ function parseEnvelope(stdout: string): unknown {
 }
 
 async function runCli(executable: string, args: string[], timeoutMs: number): Promise<unknown> {
-  try {
-    const { stdout } = await execute(executable, args, {
-      timeout: timeoutMs,
-      windowsHide: true,
-      maxBuffer: 64 * 1024 * 1024,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '' },
-    });
-    return parseEnvelope(stdout);
-  } catch (error) {
-    if (error instanceof LibraryError) throw error;
-    const candidate = error as { killed?: boolean; signal?: string; code?: string | number; stdout?: string; message?: string };
-    if (candidate.killed || candidate.signal === 'SIGTERM' || candidate.code === 'ETIMEDOUT') {
-      throw new PowerEdaInvocationError('CLI_TIMEOUT', `嘉立创 CLI 超时（${timeoutMs}ms）`, true);
+  return enqueueEda(async () => {
+    try {
+      const { stdout } = await execute(executable, args, {
+        timeout: timeoutMs,
+        windowsHide: true,
+        maxBuffer: 64 * 1024 * 1024,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '' },
+      });
+      return parseEnvelope(stdout);
+    } catch (error) {
+      if (error instanceof LibraryError) throw error;
+      const candidate = error as { killed?: boolean; signal?: string; code?: string | number; stdout?: string; message?: string };
+      if (candidate.killed || candidate.signal === 'SIGTERM' || candidate.code === 'ETIMEDOUT') {
+        throw new PowerEdaInvocationError('CLI_TIMEOUT', `嘉立创 CLI 超时（${timeoutMs}ms）`, true);
+      }
+      const stdout = typeof candidate.stdout === 'string' ? candidate.stdout.trim() : '';
+      if (stdout) {
+        try { return parseEnvelope(stdout); } catch (nested) { if (nested instanceof LibraryError) throw nested; }
+      }
+      throw new PowerEdaInvocationError('CLI_FAILED', candidate.message || '嘉立创 CLI 调用失败');
     }
-    const stdout = typeof candidate.stdout === 'string' ? candidate.stdout.trim() : '';
-    if (stdout) {
-      try { return parseEnvelope(stdout); } catch (nested) { if (nested instanceof LibraryError) throw nested; }
-    }
-    throw new PowerEdaInvocationError('CLI_FAILED', candidate.message || '嘉立创 CLI 调用失败');
-  }
+  });
 }
 
 function requireExecutable(getPath: () => string): string {

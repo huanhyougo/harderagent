@@ -768,9 +768,23 @@ export const AnalysisRunSchema = z.object({
 });
 export type AnalysisRun = z.infer<typeof AnalysisRunSchema>;
 
+export const ParallelDeviceSpecSchema = z.object({
+  libraryUuid: z.string().trim().min(1).max(200),
+  deviceUuid: z.string().trim().min(1).max(200),
+  symbolUuid: z.string().trim().min(1).max(200).nullable().default(null),
+  footprintUuid: z.string().trim().min(1).max(200).nullable().default(null),
+  name: z.string().trim().min(1).max(200),
+  mpn: z.string().trim().min(1).max(200),
+  manufacturer: z.string().trim().max(200).nullable().default(null),
+  supplierPart: z.string().trim().min(1).max(200),
+  supplierFootprint: z.string().trim().min(1).max(200),
+  refdes: Refdes.optional(),
+}).strict();
+
 export const CapacitorCandidateSchema = z.object({
   id: Tag,
   capacitorId: HostObjectId,
+  actionKind: z.enum(['change_value', 'add_parallel_capacitor']).default('change_value'),
   mpn: z.string().trim().min(1).max(200),
   capacitanceF: Positive,
   esrOhm: NonNegative,
@@ -781,7 +795,12 @@ export const CapacitorCandidateSchema = z.object({
   biasDeratingPct: NonNegative.max(100),
   conditions: ShortText,
   evidence: ShortText,
-}).strict();
+  parallelDevice: ParallelDeviceSpecSchema.nullable().default(null),
+}).strict().superRefine((value, ctx) => {
+  if (value.actionKind === 'add_parallel_capacitor' && !value.parallelDevice) {
+    ctx.addIssue({ code: 'custom', path: ['parallelDevice'], message: '并联电容动作必须提供真实库器件 parallelDevice（libraryUuid/deviceUuid/Supplier Part/Supplier Footprint）' });
+  }
+});
 export type CapacitorCandidate = z.infer<typeof CapacitorCandidateSchema>;
 
 export const OptimizationConstraintSchema = z.object({
@@ -791,7 +810,7 @@ export const OptimizationConstraintSchema = z.object({
   candidateVoltageRatingV: z.array(Positive).max(20).default([]),
   allowPinChangeSubstitution: z.boolean().default(false),
   maxRounds: z.number().int().min(1).max(3).default(3),
-  maxDurationMs: z.number().int().min(1000).max(600000).default(120000),
+  maxDurationMs: z.number().int().min(1000).max(600000).default(300000),
   requireStableBeforeApply: z.boolean().default(true),
 }).strict().superRefine((value, ctx) => {
   if (!value.candidateCapacitors.length && !value.candidateCapacitanceF.length) ctx.addIssue({ code: 'custom', path: ['candidateCapacitors'], message: '至少需要一个有物料的候选电容或明确的数值扫描' });
@@ -800,7 +819,7 @@ export const OptimizationConstraintSchema = z.object({
 export type OptimizationConstraint = z.infer<typeof OptimizationConstraintSchema>;
 
 export const OptimizationEditSchema = z.object({
-  kind: z.enum(['change_capacitance', 'change_esr', 'change_esl', 'change_voltage_rating', 'change_compensation', 'change_feedback', 'change_digital_gain', 'change_feedback_divider', 'part_substitution']),
+  kind: z.enum(['change_capacitance', 'change_esr', 'change_esl', 'change_voltage_rating', 'change_compensation', 'change_feedback', 'change_digital_gain', 'change_feedback_divider', 'add_parallel_capacitor', 'part_substitution']),
   partId: HostObjectId,
   refdes: Refdes,
   field: ShortText,
@@ -1019,6 +1038,32 @@ export const ImportEdaPowerSchema = z.object({
   hostProjectPath: z.string().min(1).max(2000),
   pageUuids: z.array(HostObjectId).max(100).default([]),
 }).strict();
+export const ImportArchivePowerSchema = z.object({
+  baseRevision: Revision,
+  template: z.enum(['analog-power-ic', 'mcu-digital-control']),
+  filePath: z.string().trim().min(1).max(2000),
+  mergeIntoExisting: z.boolean().default(false),
+}).strict();
+export const LocalEdaProjectItemSchema = z.object({
+  name: z.string().min(1).max(300),
+  path: z.string().min(1).max(2000),
+  format: z.enum(['eprj3', 'eprj2', 'eprj']),
+  sizeBytes: z.number().int().nonnegative(),
+  updatedAt: IsoTime,
+}).strict();
+export const LiveEdaSessionItemSchema = z.object({
+  sessionId: z.string().min(1).max(200),
+  status: z.string().min(1).max(60),
+  origin: z.string().max(60).optional(),
+  path: z.string().max(2000).nullable().optional(),
+  title: z.string().max(500).nullable().optional(),
+  headless: z.boolean().optional(),
+}).strict();
+export const LocalEdaDiscoverySchema = z.object({
+  projects: z.array(LocalEdaProjectItemSchema).max(200),
+  sessions: z.array(LiveEdaSessionItemSchema).max(50),
+}).strict();
+export type LocalEdaDiscovery = z.infer<typeof LocalEdaDiscoverySchema>;
 export const UpdatePowerGraphSchema = z.object({
   baseDesignRevision: Revision,
   baseGraphHash: Hash,

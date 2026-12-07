@@ -9,6 +9,7 @@ import { isoNow, newId, round } from './util.js';
 const execute = promisify(execFile);
 const MATLAB_DEFAULT = 'D:/MATLAB/R2024b/bin/matlab.exe';
 const NGSPICE_DEFAULT = 'C:/Program Files/ngspice/bin/ngspice.exe';
+const NGSPICE_PORTABLE = resolve(process.cwd(), '.harder-validation/engine-environment/ngspice/ngspice-47_64/Spice64/bin/ngspice_con.exe');
 
 type EngineContext = {
   artifactsRoot: string;
@@ -81,9 +82,14 @@ export class NgspiceEngine implements PowerEngine {
     const checkedAt = isoNow();
     let path = this.configuredPath;
     try { await access(path); } catch {
-      const located = await commandAvailable('where.exe', ['ngspice']);
-      const candidate = located.ok ? located.text.split(/\r?\n/).map(line => line.trim()).find(line => /ngspice(\.exe)?$/i.test(line)) : undefined;
-      if (candidate) path = candidate;
+      try {
+        await access(NGSPICE_PORTABLE);
+        path = NGSPICE_PORTABLE;
+      } catch {
+        const located = await commandAvailable('where.exe', ['ngspice']);
+        const candidate = located.ok ? located.text.split(/\r?\n/).map(line => line.trim()).find(line => /ngspice(\.exe)?$/i.test(line)) : undefined;
+        if (candidate) path = candidate;
+      }
     }
     try {
       await access(path);

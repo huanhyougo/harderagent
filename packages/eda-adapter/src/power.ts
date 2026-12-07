@@ -25,9 +25,18 @@ type HostResult = z.infer<typeof HostResultSchema>;
 
 export type PowerEdaTarget = { sessionId: string; hostProjectUuid: string; pageUuids: string[]; template: 'analog-power-ic' | 'mcu-digital-control' };
 export type PowerEdaRead = { snapshot: EdaConnectivitySnapshot; context: EdaContext; focusRestored: boolean | null; warnings: string[] };
+export type PowerEdaSessionSummary = {
+  sessionId: string;
+  status: string;
+  origin?: string;
+  path?: string | null;
+  title?: string | null;
+  headless?: boolean;
+};
 export type PowerEdaProvider = {
-  context: () => Promise<EdaContext>;
+  context: (sessionId?: string) => Promise<EdaContext>;
   read: (target: Omit<PowerEdaTarget, 'template'>) => Promise<PowerEdaRead>;
+  sessions?: () => Promise<PowerEdaSessionSummary[]>;
 };
 
 export const POWER_EDA_API_REFERENCES = [
@@ -90,7 +99,13 @@ function buildSnapshot(host: HostResult, target: Omit<PowerEdaTarget, 'template'
       const refdes = String(component.designator || '').trim();
       if (!refdes) { warnings.push(`${page.name} 有缺少位号的器件，已跳过`); continue; }
       const props: Record<string, string | number | boolean> = { ...(component.properties ?? {}) };
-      const mpn = component.mpn || (typeof props['Manufacturer Part'] === 'string' ? props['Manufacturer Part'] : null) || (typeof props.MPN === 'string' ? props.MPN : null);
+      const netComp = parsed.components.find(item => String(item.designator ?? item.refdes ?? item.reference ?? item.props?.Designator ?? '').trim() === refdes);
+      const netProps = netComp?.props && typeof netComp.props === 'object' ? netComp.props as Record<string, unknown> : {};
+      const mpn = component.mpn
+        || (typeof props['Manufacturer Part'] === 'string' && props['Manufacturer Part'] ? props['Manufacturer Part'] : null)
+        || (typeof props.MPN === 'string' && props.MPN ? props.MPN : null)
+        || (typeof netProps['Manufacturer Part'] === 'string' && netProps['Manufacturer Part'] ? netProps['Manufacturer Part'] : null)
+        || (typeof netProps.MPN === 'string' && netProps.MPN ? netProps.MPN : null);
       const kind = String(props['HarderPartKind'] ?? props.PartKind ?? 'unknown');
       const supported = ['buck', 'ldo', 'load_switch', 'inductor', 'capacitor', 'resistor', 'load', 'connector', 'test_point', 'other', 'unknown'];
       const basePins: { number: string; name: string; net: string | null; noConnect: boolean }[] = component.pins?.length
@@ -100,17 +115,28 @@ function buildSnapshot(host: HostResult, target: Omit<PowerEdaTarget, 'template'
         const fromNetlist = parsed.pins.get(`${refdes}:${pin.number}`);
         return { number: pin.number, name: pin.name || fromNetlist?.name || pin.number, net: fromNetlist?.net ?? pin.net ?? null, noConnect: pin.noConnect };
       });
-      const key = `${page.uuid}:${component.componentId}`;
-      seen.set(key, {
-        hostId: key, rawPrimitiveId: component.componentId, refdes, name: component.name || refdes, mpn: mpn || null,
-        kind: supported.includes(kind) ? kind as EdaConnectivityComponent['kind'] : 'unknown',
-        kindSource: kind === 'unknown' ? 'unresolved' : 'eda_library',
-        pins: componentPins,
-        properties: { ...props, PageName: pageNames.get(page.uuid) ?? page.name },
-        pageUuid: page.uuid, schematicUuid: host.context.pages.find(item => item.uuid === page.uuid)?.schematicUuid ?? null,
-        library: { libraryUuid: component.library?.libraryUuid ?? null, deviceUuid: component.library?.deviceUuid ?? null, symbolUuid: component.library?.symbolUuid ?? null, footprintUuid: component.library?.footprintUuid ?? null },
-        sourceHash: '',
-      });
+      const key = `${page.uuid}:${refdes}`;
+      const existing = seen.get(key);
+      if (existing) {
+        const pinByNum = new Map(existing.pins.map(pin => [pin.number, pin]));
+        for (const pin of componentPins) {
+          const prev = pinByNum.get(pin.number);
+          if (!prev || (!prev.net && pin.net)) pinByNum.set(pin.number, pin);
+        }
+        existing.pins = [...pinByNum.values()];
+        existing.properties = { ...props, ...existing.properties, PageName: pageNames.get(page.uuid) ?? page.name };
+      } else {
+        seen.set(key, {
+          hostId: `${page.uuid}:${component.componentId}`, rawPrimitiveId: component.componentId, refdes, name: component.name || '', mpn: mpn || null,
+          kind: supported.includes(kind) ? kind as EdaConnectivityComponent['kind'] : 'unknown',
+          kindSource: kind === 'unknown' ? 'unresolved' : 'eda_library',
+          pins: componentPins,
+          properties: { ...props, PageName: pageNames.get(page.uuid) ?? page.name },
+          pageUuid: page.uuid, schematicUuid: host.context.pages.find(item => item.uuid === page.uuid)?.schematicUuid ?? null,
+          library: { libraryUuid: component.library?.libraryUuid ?? null, deviceUuid: component.library?.deviceUuid ?? null, symbolUuid: component.library?.symbolUuid ?? null, footprintUuid: component.library?.footprintUuid ?? null },
+          sourceHash: '',
+        });
+      }
     }
   }
   const components = [...seen.values()].map(component => ({ ...component, sourceHash: hashConnectivity(component) }));
@@ -134,19 +160,39 @@ function buildSnapshot(host: HostResult, target: Omit<PowerEdaTarget, 'template'
 function hashConnectivity(value: unknown) { return hashText(JSON.stringify(value)); }
 
 export function createPowerEdaProvider(getPath: () => string): PowerEdaProvider {
-  async function sessions() {
+  const SessionRowSchema = z.object({
+    sessionId: z.uuid(),
+    status: z.string(),
+    origin: z.string().optional(),
+    path: z.string().nullable().optional(),
+    title: z.string().nullable().optional(),
+    headless: z.boolean().optional(),
+  }).passthrough();
+  async function sessions(): Promise<PowerEdaSessionSummary[]> {
     const path = getPath();
     if (!path || !/\.exe$/i.test(path)) throw new LibraryError('请先配置嘉立创客户端路径');
-    return z.array(z.object({ sessionId: z.uuid(), status: z.string() })).parse(await cli(path, ['session', 'list'])).filter(s => s.status === 'alive');
+    return z.array(SessionRowSchema).parse(await cli(path, ['session', 'list'])).filter(s => s.status === 'alive');
   }
   async function invoke(sessionId: string, args: Record<string, unknown>) {
     return cli(getPath(), ['invoke', '--session', sessionId, '--ext-uuid', 'eda', '--code-file', fileURLToPath(new URL('./power-read.js', import.meta.url)), '--args', JSON.stringify(args), '--timeout', '30000'], 64_000_000);
   }
   return {
-    async context() {
+    sessions,
+    async context(sessionId?: string) {
       const list = await sessions();
-      if (list.length !== 1) throw new LibraryError(list.length ? '存在多个会话，请保留一个要读取的嘉立创会话后重试' : '请先打开嘉立创工程');
-      return EdaContextSchema.parse({ ...z.record(z.string(), z.unknown()).parse(await invoke(list[0].sessionId, { action: 'context' })), sessionId: list[0].sessionId });
+      if (!list.length) throw new LibraryError('请先打开嘉立创工程');
+      let chosen: PowerEdaSessionSummary | undefined;
+      if (sessionId) {
+        chosen = list.find(s => s.sessionId === sessionId);
+        if (!chosen) throw new LibraryError('所选嘉立创会话不存在或已关闭');
+      } else if (list.length === 1) {
+        chosen = list[0];
+      } else {
+        const withPath = list.filter(s => typeof s.path === 'string' && s.path.trim().length > 0);
+        if (withPath.length === 1) chosen = withPath[0];
+        else throw new LibraryError('存在多个会话，请在下方会话列表选择目标嘉立创工程后重试');
+      }
+      return EdaContextSchema.parse({ ...z.record(z.string(), z.unknown()).parse(await invoke(chosen.sessionId, { action: 'context' })), sessionId: chosen.sessionId });
     },
     async read(target) {
       if (!(await sessions()).some(session => session.sessionId === target.sessionId)) throw new LibraryError('所选会话已经关闭，请重新读取工程列表');

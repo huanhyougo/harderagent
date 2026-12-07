@@ -18,7 +18,7 @@ from playwright.sync_api import sync_playwright, expect
 import power_browser
 
 ROOT = Path(__file__).resolve().parents[1]
-EVIDENCE = ROOT / "docs" / "evidence" / "frontend-review-2026-12-05"
+EVIDENCE = Path(os.environ.get("FRONTEND_REVIEW_EVIDENCE", ROOT / "docs" / "evidence" / "frontend-review-2026-12-05"))
 
 
 def request_json(base_url, method, path, body=None):
@@ -72,7 +72,7 @@ def run_checks(base_url):
         expect(ngspice_analog).to_be_visible()
         matlab_chip = collapsed.locator(".engine-chip", has_text="matlab")
         if matlab_chip.count():
-            expect(matlab_chip.first).to_contain_text("未支持")
+            expect(matlab_chip.first).to_contain_text("支持")
         # The current combination's reason text is fully reachable (wraps, not clipped).
         expect(collapsed.locator(".closed-loop-reason")).to_be_visible()
         clipped = page.evaluate(
@@ -242,6 +242,36 @@ def run_checks(base_url):
             }""")
         assert heading_buttons["h"] < 3 * heading_buttons["w"], "筛选候选 button appears stacked vertically"
         print(f"PASS: heading action row stays horizontal (button {heading_buttons['w']}x{heading_buttons['h']}px)")
+
+        # F5b (Priority 6): applicable proposal -> apply -> post-apply UI state -> undo regression.
+        page.get_by_label("使用闭环模板", exact=True).uncheck()
+        page.get_by_role("button", name="运行分析", exact=True).click()
+        expect(page.locator(".closed-loop-evidence")).to_have_count(0, timeout=15000)
+        expect(page.get_by_role("button", name="筛选候选", exact=True)).to_be_enabled(timeout=15000)
+        optimization_card.get_by_label("候选 MPN", exact=True).fill("SELFREVIEW-APPLY-150U")
+        optimization_card.get_by_label("容量 F", exact=True).fill("0.00015")
+        optimization_card.get_by_label("ESR Ω", exact=True).fill("0.002")
+        optimization_card.get_by_label("ESL H", exact=True).fill("0.0000000008")
+        optimization_card.get_by_label("耐压 V", exact=True).fill("10")
+        optimization_card.get_by_label("容差 %", exact=True).fill("20")
+        optimization_card.get_by_label("温度降额 %", exact=True).fill("10")
+        optimization_card.get_by_label("偏压降额 %", exact=True).fill("20")
+        optimization_card.get_by_label("候选制造条件", exact=True).fill("自评可应用候选回归测试")
+        page.get_by_role("button", name="筛选候选", exact=True).click()
+        applicable_card = page.locator(".proposal.applicable").first
+        expect(applicable_card).to_be_visible(timeout=20000)
+        expect(applicable_card).to_contain_text("可应用")
+        apply_btn = applicable_card.get_by_role("button", name="应用到设计副本并复验", exact=True)
+        expect(apply_btn).to_be_visible()
+        apply_btn.click()
+        expect(page.locator(".power-notice")).to_contain_text("候选已应用到设计副本", timeout=15000)
+        undo_btn = page.get_by_role("button", name="撤回最近一次本应用变更", exact=True)
+        expect(undo_btn).to_be_visible()
+        page.screenshot(path=str(EVIDENCE / "review-03b-applied-proposal.png"))
+        undo_btn.click()
+        expect(page.locator(".power-notice")).to_contain_text("已撤回本应用变更", timeout=15000)
+        expect(undo_btn).to_have_count(0)
+        print("PASS: applicable proposal applies to design copy, updates post-apply UI state, and undoes cleanly")
 
         # F6: long text wraps inside cards and the optimize button keeps a sane
         # aspect ratio at 1440 / 768 / 390, in both the default and expanded split.

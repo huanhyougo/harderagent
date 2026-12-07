@@ -39,7 +39,7 @@ export async function runMatlab(spec: ModelSpec, executable: string, artifactsRo
   const id = randomUUID();
   const directory = resolve(artifactsRoot, 'closed-loop', id);
   await mkdir(directory, { recursive: true });
-  const tmpRoot = resolve(process.cwd(), '.tmp-build', `engine-${id}`);
+  const tmpRoot = join(directory, '_matlab_runtime');
   const tmp = join(tmpRoot, 'tmp');
   const prefs = join(tmpRoot, 'prefs');
   await mkdir(tmp, { recursive: true });
@@ -60,13 +60,14 @@ export async function runMatlab(spec: ModelSpec, executable: string, artifactsRo
   });
   let log = '';
   try { log = await readFile(logPath, 'utf8'); } catch { /* builder may fail before log */ }
-  await writeFile(logPath, `${log}\n${result.stdout}\n${result.stderr}`, 'utf8').catch(() => {});
+  const combinedLog = `${log}\n${result.stdout}\n${result.stderr}`;
+  await writeFile(logPath, combinedLog, 'utf8').catch(() => {});
   await addFile(logPath, 'matlab.log');
   for (const name of ['harder_closed_loop_native.slx', 'harder_closed_loop_native_workspace.mat', 'trace.csv', 'control.csv']) await addFile(join(directory, name), name);
-  const version = log.match(/MATLAB_VERSION=(.+)/)?.[1]?.trim() ?? null;
+  const version = combinedLog.match(/MATLAB_VERSION=(.+)/)?.[1]?.trim() ?? null;
   if (result.aborted) return { status: 'cancelled', id, version, artifacts, tracePath: null, controlTracePath: null, error: 'MATLAB cancelled', directory };
   if (result.timedOut) return { status: 'timeout', id, version, artifacts, tracePath: null, controlTracePath: null, error: 'MATLAB timed out', directory };
-  if (result.code !== 0) return { status: 'failed', id, version, artifacts, tracePath: null, controlTracePath: null, error: `MATLAB exit ${result.code}: ${log.slice(-3000)}`, directory };
+  if (result.code !== 0) return { status: 'failed', id, version, artifacts, tracePath: null, controlTracePath: null, error: `MATLAB exit ${result.code}: ${combinedLog.slice(-3000)}`, directory };
   const tracePath = join(directory, 'trace.csv');
   const controlTracePath = join(directory, 'control.csv');
   try { await access(tracePath); await access(join(directory, 'harder_closed_loop_native.slx')); } catch {

@@ -1,0 +1,51 @@
+{
+  "model": "gpt-6.1-sol",
+  "baseUrl": "<redacted-openai-compatible-endpoint>",
+  "steps": {
+    "externalApiProbe": {
+      "verified": true
+    },
+    "aiAnalysisAndResearch": {
+      "revision": 1,
+      "requirementItemCount": 8,
+      "moduleCount": 4,
+      "completedProposals": 1
+    },
+    "aiSchematicDrawing": {
+      "placedCount": 8,
+      "netCount": 5,
+      "drcViolationCount": 1,
+      "netlistVerified": true,
+      "powerDesignId": "95bc84a4-b6e8-41e0-b24e-98dc508ebffc"
+    },
+    "aiPcbLayout": {
+      "boardWidthMm": 54,
+      "boardHeightMm": 40,
+      "componentCount": 8,
+      "padCount": 47,
+      "trackCount": 92,
+      "ratlineCount": 0,
+      "routeState": "completed",
+      "drcPassed": true
+    },
+    "aiPowerTreeAndOptimization": {
+      "designRevision": 3,
+      "analysisCount": 2,
+      "completedClosedLoopEngines": [
+        "matlab",
+        "ngspice"
+      ],
+      "optimizationStatus": "completed",
+      "proposalCount": 2,
+      "bestProposalSummary": "同工况 averaged transient：最差 droop 0.181427 → 0.098204 V；硬限值违规 0。",
+      "appliedChangeCount": 0
+    }
+  },
+  "aliveEdaSessionsAfter": [
+    {
+      "sessionId": "b424e108-cf2c-42f8-ac3d-b2c2eb5ebabf",
+      "origin": "user",
+      "headless": false
+    }
+  ]
+}

@@ -11,9 +11,10 @@ import {
   type ClosedLoopComparison, type OptimizationProposal, type ClosedLoopLimits, type PowerEdaWriteTarget,
   SaveClosedLoopTemplateSchema,
 } from '@harderagent/contracts';
-import type {
-  PowerEdaProvider, PowerEdaWritebackProvider, PowerEdaWriteAction, PowerEdaWritebackTarget,
-  PowerEdaPreviewResult, PowerEdaApplyResult, PowerEdaUndoResult,
+import {
+  listLocalEdaProjects, parseEprj2Project,
+  type PowerEdaProvider, type PowerEdaWritebackProvider, type PowerEdaWriteAction, type PowerEdaWritebackTarget,
+  type PowerEdaPreviewResult, type PowerEdaApplyResult, type PowerEdaUndoResult,
 } from '@harderagent/eda-adapter';
 import { AppError, type Store } from '../store.js';
 import { analyze, unresolvedInfluenceParts } from './analysis.js';
@@ -21,7 +22,7 @@ import { runClosedLoop, CLOSED_LOOP_CAPABILITIES } from './closed-loop/index.js'
 import type { ClosedLoopResult, ClosedLoopTemplateConfig } from './closed-loop/types.js';
 import { buildPowerGraph, graphHash, sequenceHash } from './graph.js';
 import { PowerEngineManager } from './engine.js';
-import { optimize, capacitorEligibility, materializeCapacitorCandidate } from './optimize.js';
+import { optimize, capacitorEligibility, materializeCapacitorCandidate, applyCapacitorCandidateToGraph } from './optimize.js';
 import { parseMeasurementCsv, compareMeasurement, buildMeasurementRecord, measurementConditionsValid } from './measurement.js';
 import { hashValue, isoNow, newId, stableStringify } from './util.js';
 import { validateScenario } from './scenario.js';
@@ -85,6 +86,17 @@ function reconcileGraph(graph: PowerGraph): string[] {
     if (part.locked || stage.locked) continue;
     part.model = structuredClone(stage.model);
     part.properties = { ...part.properties, voutV: stage.model.voutTypicalV ?? '', ioutMaxA: stage.model.ioutMaxA ?? '', efficiency: stage.model.efficiency ?? '', idleLossW: stage.model.idleLossW ?? '', uvloV: stage.model.uvloV ?? '', dropoutV: stage.model.dropoutV ?? '', quiescentCurrentA: stage.model.quiescentCurrentA ?? '', fswHz: stage.model.switchingFrequencyHz ?? '' };
+    const resolvedStageFields = new Set<string>();
+    if (stage.model.voutTypicalV != null) resolvedStageFields.add('voutTypicalV');
+    if (stage.model.ioutMaxA != null) resolvedStageFields.add('ioutMaxA');
+    if (stage.model.efficiency != null) resolvedStageFields.add('efficiency');
+    if (stage.inputRailId != null || stage.kind === 'external_input') resolvedStageFields.add('inputRailId');
+    if (stage.outputRailId != null) resolvedStageFields.add('outputRailId');
+    if (stage.pinRolesResolved) resolvedStageFields.add('pinRoles');
+    if (resolvedStageFields.size > 0) {
+      stage.unknownFields = stage.unknownFields.filter(f => !resolvedStageFields.has(f));
+      graph.unknowns = graph.unknowns.filter(u => !(u.nodeId === stage.id && resolvedStageFields.has(u.field)));
+    }
   }
   for (const cap of graph.decoupling) {
     const part = graph.parts.find(item => item.id === cap.partId);
@@ -498,7 +510,26 @@ export class PowerService {
     if (missingUnknowns.length) throw new AppError(409, 'power_unknown_unresolved', `不能通过删除未知行解除阻塞：${missingUnknowns.slice(0, 8).join('；')}`);
     const contradictions = reconcileGraph(graph);
     if (contradictions.length) throw new AppError(409, 'power_graph_inconsistent', `电源图存在矛盾的同一工作点：${contradictions.slice(0, 8).join('；')}`);
-    const design = this.saveNext(previous, graph, previous.sequence, previous.profiles, previous.scenarios, '用户编辑电源图');
+    const stageIds = new Set(graph.stages.map(s => s.id));
+    let nextSequence = previous.sequence;
+    const hasRemovedStageInSeq = previous.sequence.nodes.some(n => n.stageId != null && !stageIds.has(n.stageId));
+    const hasAddedStageMissingInSeq = graph.stages.some(s => !previous.sequence.nodes.some(n => n.stageId === s.id));
+    if (hasRemovedStageInSeq || hasAddedStageMissingInSeq) {
+      const keptNodes = previous.sequence.nodes.filter(n => n.stageId == null || stageIds.has(n.stageId));
+      for (const s of graph.stages) {
+        if (!keptNodes.some(n => n.stageId === s.id)) {
+          keptNodes.push({ id: `seq:${s.id}:power`, kind: 'stage', label: `${s.refdes} 输出上电`, stageId: s.id, railId: s.outputRailId, refdes: s.refdes, pin: 'vout', thresholdV: s.constraints.voutMinV ?? s.model.voutTypicalV, actualDelayMs: s.riseTimeMs, riseTimeMs: s.riseTimeMs, fallTimeMs: s.fallTimeMs });
+        }
+      }
+      const nodeIds = new Set(keptNodes.map(n => n.id));
+      nextSequence = SequenceGraphSchema.parse({
+        format: 'harderagent-sequence-graph-v1',
+        nodes: keptNodes,
+        edges: previous.sequence.edges.filter(e => nodeIds.has(e.from) && nodeIds.has(e.to)),
+        requirements: previous.sequence.requirements.filter(r => nodeIds.has(r.upstreamNodeId) && nodeIds.has(r.downstreamNodeId)),
+      });
+    }
+    const design = this.saveNext(previous, graph, nextSequence, previous.profiles, previous.scenarios, '用户编辑电源图');
     this.store.rememberPowerReplay(scope, input.requestId, { revision: input.baseDesignRevision, hash: input.baseGraphHash, graph: input.graph }, design);
     return design;
   }
@@ -862,7 +893,13 @@ export class PowerService {
     if (input.edaTarget.expectedSourceHash !== baseline.baseline.writebackHash) throw new AppError(409, 'power_eda_stale', 'expectedSourceHash 必须等于导入时冻结的写桥 baseline hash');
     if (input.edaTarget.sessionId !== baseline.baseline.sessionId || input.edaTarget.hostProjectUuid !== baseline.baseline.hostProjectUuid || input.edaTarget.hostProjectPath !== baseline.baseline.hostProjectPath) throw new AppError(409, 'power_eda_stale', '回写 session/工程/path 与冻结基线不一致');
     if (input.edaTarget.pageUuids.length !== baseline.baseline.pageUuids.length || input.edaTarget.pageUuids.some(page => !baseline.baseline.pageUuids.includes(page))) throw new AppError(409, 'power_eda_stale', '回写图页与冻结基线不一致');
-    const target: PowerEdaWritebackTarget = { ...input.edaTarget, template: base.template };
+    const target: PowerEdaWritebackTarget = {
+      sessionId: input.edaTarget.sessionId,
+      hostProjectUuid: input.edaTarget.hostProjectUuid,
+      hostProjectPath: input.edaTarget.hostProjectPath,
+      pageUuids: input.edaTarget.pageUuids,
+      template: base.template,
+    };
     const readback = await this.edaWriteback.readback({ target });
     if (readback.status !== 'ok' || !readback.snapshot || !readback.sourceHash) throw new AppError(409, 'power_eda_conflict', readback.error ?? '宿主回读失败/冲突，拒绝写入');
     if (readback.sourceHash !== baseline.baseline.writebackHash) throw new AppError(409, 'power_eda_conflict', `宿主当前 source hash ${readback.sourceHash} 与导入时写桥基线 ${baseline.baseline.writebackHash} 不一致（手工改图/旧基线）`);
@@ -874,10 +911,51 @@ export class PowerService {
       if (!input.edaTarget.pageUuids.includes(part.hostIds.pageUuid)) throw new AppError(409, 'power_eda_stale', `${part.refdes} 所在图页未包含在回写绑定中`);
       const component = readback.snapshot.components.find(item => item.hostId === part.id || item.rawPrimitiveId === part.hostIds.rawPrimitiveId);
       if (!component || component.refdes !== part.refdes) throw new AppError(409, 'power_eda_conflict', `宿主未找到匹配 ${part.refdes}，拒绝写入`);
+      if (edit.kind === 'add_parallel_capacitor') {
+        const parallel = edit.candidateData.parallelDevice;
+        if (!parallel) throw new AppError(400, 'power_eda_unsupported', '并联电容动作缺少真实库器件 parallelDevice 参数');
+        const pin1 = component.pins.find(pin => pin.number === '1')?.net ?? component.pins[0]?.net ?? null;
+        const pin2 = component.pins.find(pin => pin.number === '2')?.net ?? component.pins[1]?.net ?? null;
+        if (component.pins.length !== 2 || !pin1 || !pin2 || pin1 === pin2) {
+          throw new AppError(409, 'power_eda_unsupported', `锚点 ${component.refdes} 必须有两条已连接且不同的网络才能安全并联`);
+        }
+        actions.push({
+          kind: 'add_parallel_capacitor',
+          actionId: `${part.id}:parallel:${edit.refdes}`,
+          anchor: { hostId: part.id, rawPrimitiveId: part.hostIds.rawPrimitiveId, pageUuid: part.hostIds.pageUuid, refdes: part.refdes },
+          device: {
+            libraryUuid: parallel.libraryUuid,
+            deviceUuid: parallel.deviceUuid,
+            symbolUuid: parallel.symbolUuid,
+            footprintUuid: parallel.footprintUuid,
+            name: parallel.name,
+            mpn: parallel.mpn,
+            manufacturer: parallel.manufacturer,
+            supplierPart: parallel.supplierPart,
+            properties: {
+              Value: formatCapacitanceValue(edit.candidateData.capacitanceF),
+              capacitanceF: edit.candidateData.capacitanceF,
+              esrOhm: edit.candidateData.esrOhm,
+              eslH: edit.candidateData.eslH,
+              ratedVoltageV: edit.candidateData.ratedVoltageV,
+              tolerancePct: edit.candidateData.tolerancePct,
+              tempDeratingPct: edit.candidateData.tempDeratingPct,
+              biasDeratingPct: edit.candidateData.biasDeratingPct,
+              conditions: edit.candidateData.conditions,
+              modelSource: 'user',
+              'Supplier Footprint': parallel.supplierFootprint,
+            },
+          },
+          refdes: edit.refdes,
+          nets: { pin1, pin2 },
+          nonPolarized: true,
+        });
+        continue;
+      }
       const genericValuePart = !part.mpn && !part.library.libraryUuid && !part.library.deviceUuid
         && !component.mpn && !component.library.libraryUuid && !component.library.deviceUuid
         && (component.properties.Value !== undefined || part.properties.Value !== undefined);
-      if (!genericValuePart) throw new AppError(409, 'power_eda_unsupported', '首版 P1 只允许无 MPN/库身份的泛型可编辑值器件；带 MPN/库映射的器件改值会与 BOM/型号不一致，必须走真实替代能力，当前明确拒绝');
+      if (!genericValuePart) throw new AppError(409, 'power_eda_unsupported', '首版 P1 只允许无 MPN/库身份的泛型可编辑值器件；带 MPN/库映射的器件改值会与 BOM/型号不一致，必须走真实库器件并联（add_parallel_capacitor）或替代能力，当前明确拒绝');
       const fields: Record<string, string | number> = {
         Value: formatCapacitanceValue(edit.candidateData.capacitanceF),
         capacitanceF: edit.candidateData.capacitanceF, esrOhm: edit.candidateData.esrOhm, eslH: edit.candidateData.eslH,
@@ -941,33 +1019,14 @@ export class PowerService {
       const data = edit.candidateData!;
       const eligibility = capacitorEligibility(graph, data.capacitorId);
       if (!eligibility.ok || !eligibility.cap || !eligibility.part) throw new AppError(409, 'power_apply_conflict', `候选不满足锁定/解锁与父级约束：${eligibility.reasons.join('；') || '电容不存在'}`);
-      const cap = eligibility.cap, part = eligibility.part;
-      cap.nominalF = data.capacitanceF;
-      cap.esrOhm = data.esrOhm;
-      cap.eslH = data.eslH;
-      cap.ratedVoltageV = data.ratedVoltageV;
-      cap.tolerancePct = data.tolerancePct;
-      cap.tempDeratingPct = data.tempDeratingPct;
-      cap.biasDeratingPct = data.biasDeratingPct;
-      cap.manufacturerConditions = data.conditions;
-      cap.locked = true;
-      cap.unlocked = false;
-      const genericValue = !part.mpn && !part.library.libraryUuid && !part.library.deviceUuid;
-      if (!genericValue) {
-        part.mpn = data.mpn;
-        part.library = { libraryUuid: null, deviceUuid: null, symbolUuid: null, footprintUuid: null, mapping: 'unverified' };
-      }
-      part.model.capacitanceF = data.capacitanceF;
-      part.model.esrOhm = data.esrOhm;
-      part.model.eslH = data.eslH;
-      part.model.ratedVoltageV = data.ratedVoltageV;
-      part.model.tolerancePct = data.tolerancePct;
-      part.model.tempDeratingPct = data.tempDeratingPct;
-      part.model.biasDeratingPct = data.biasDeratingPct;
-      part.model.conditions = data.conditions;
-      part.model.modelSource = 'user';
-      part.properties = { ...part.properties, capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH, ratedVoltageV: data.ratedVoltageV, tolerancePct: data.tolerancePct, tempDeratingPct: data.tempDeratingPct, biasDeratingPct: data.biasDeratingPct, conditions: data.conditions, modelSource: 'user', Value: formatCapacitanceValue(data.capacitanceF) };
-      for (const stage of graph.stages.filter(item => item.outputCapacitorPartIds.includes(cap.partId) || item.outputRailId === cap.railId)) stage.loopResponse = null;
+      const applied = applyCapacitorCandidateToGraph(
+        graph,
+        data.capacitorId,
+        data,
+        { capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH, ratedVoltageV: data.ratedVoltageV },
+        { lockApplied: true, parallelRefdes: edit.kind === 'add_parallel_capacitor' ? edit.refdes : undefined },
+      );
+      if (!applied) throw new AppError(409, 'power_apply_conflict', `候选 ${edit.refdes} 无法应用到设计图`);
     }
     const design = this.makeDesign(projectId, base, graph, base.sequence, base.profiles, base.scenarios, `应用优化候选 ${proposal.name}`);
     if (design.graph.source.projectRevision !== this.project(projectId).revision) throw new AppError(409, 'power_design_stale', '应用前的需求修订已改变');
@@ -987,7 +1046,7 @@ export class PowerService {
         id: newId(), projectId, baseDesignId: base.id, resultingDesignId: design.id, proposalId: proposal.id,
         status: 'applied', edits: proposal.edits, beforeGraphHash: base.graphHash, afterGraphHash: design.graphHash,
         edaWrite: host ? 'verified' : 'not_requested',
-        edaDetail: host ? '宿主泛型值器件 Value/物理属性写入已保存/重开/回读验证；工作台设计副本同步记录' : '只应用到工作台设计副本；未请求宿主写入',
+        edaDetail: host ? (proposal.edits.some(edit => edit.kind === 'add_parallel_capacitor') ? '宿主真实库并联电容写入已保存/重开/回读验证；工作台设计副本同步记录' : '宿主泛型值器件 Value/物理属性写入已保存/重开/回读验证；工作台设计副本同步记录') : '只应用到工作台设计副本；未请求宿主写入',
         requestId: input.requestId, createdAt: isoNow(), undoneAt: null,
         hostTarget: host ? {
           sessionId: host.target.sessionId, hostProjectUuid: host.target.hostProjectUuid,
@@ -1064,7 +1123,13 @@ export class PowerService {
     if (change.hostChangeToken && change.hostTarget) {
       if (!this.edaWriteback) throw new AppError(409, 'power_eda_unavailable', '宿主回写桥不可用，拒绝只撤回设计副本而留下宿主变更');
       if (!change.hostSourceHashAfter) throw new AppError(409, 'power_undo_conflict', '缺少宿主写入后哈希，不能安全撤回');
-      const target: PowerEdaWritebackTarget = { ...change.hostTarget, template: current.template };
+      const target: PowerEdaWritebackTarget = {
+        sessionId: change.hostTarget.sessionId,
+        hostProjectUuid: change.hostTarget.hostProjectUuid,
+        hostProjectPath: change.hostTarget.hostProjectPath,
+        pageUuids: change.hostTarget.pageUuids,
+        template: current.template,
+      };
       const hostUndo = await this.edaWriteback.undo({ target, changeToken: change.hostChangeToken, expectedAfterSourceHash: change.hostSourceHashAfter, requestId: input.requestId });
       if (!['undone', 'idempotent'].includes(hostUndo.status) || !hostUndo.verification.saved || !hostUndo.verification.reopened || !hostUndo.verification.closed || !hostUndo.verification.propertiesMatch || !hostUndo.verification.netsMatch || !hostUndo.verification.topologyMatch || !hostUndo.verification.bomMatch || hostUndo.sourceHashAfter !== change.hostSourceHashBefore) {
         this.store.savePowerEdaRecovery(projectId, change.hostChangeToken, { target, applied: hostUndo }, hostUndo.status === 'conflict' ? 'undo_conflict' : 'undo_incomplete');
@@ -1216,5 +1281,33 @@ export class PowerService {
     const content = await readFile(target);
     return { content, name: path.split('/').at(-1) ?? 'artifact.txt' };
   }
-  async edaContext() { return this.eda.context(); }
+  async importArchive(projectId: string, input: { baseRevision: number; template: PowerGraph['template']; filePath: string; mergeIntoExisting?: boolean }): Promise<PowerDesign> {
+    const snapshot = await parseEprj2Project(input.filePath);
+    return this.importSnapshot(projectId, input.baseRevision, input.template, snapshot, input.mergeIntoExisting ?? false, false);
+  }
+
+  async edaDiscovery() {
+    const projects = (await listLocalEdaProjects([
+      resolve(process.cwd(), '.harder-validation/eda-writeback'),
+    ])).slice(0, 200);
+    let sessions: Array<{ sessionId: string; status: string; origin?: string; path?: string | null; title?: string | null; headless?: boolean }> = [];
+    if (this.eda.sessions) {
+      try {
+        const raw = await this.eda.sessions();
+        sessions = raw.slice(0, 50).map(s => ({
+          sessionId: s.sessionId,
+          status: s.status,
+          ...(s.origin !== undefined ? { origin: s.origin } : {}),
+          path: s.path ?? null,
+          title: s.title ?? null,
+          ...(s.headless !== undefined ? { headless: s.headless } : {}),
+        }));
+      } catch {
+        sessions = [];
+      }
+    }
+    return { projects, sessions };
+  }
+
+  async edaContext(sessionId?: string) { return this.eda.context(sessionId); }
 }

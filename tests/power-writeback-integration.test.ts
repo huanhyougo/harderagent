@@ -42,11 +42,13 @@ async function eventually(fn: () => Promise<boolean>, timeoutMs = 5000) {
 }
 function makeProvider() {
   const calls: string[] = [];
+  const previewActions: any[] = [];
   let undoCount = 0;
   let hostMpn: string | null = null;
   const provider: PowerEdaWritebackProvider = {
     async bind() { return { sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', sessionOrigin: 'cli', sessionPath: 'C:/isolated/test.eprj3', hostProjectUuid: 'HOST-1', hostProjectName: 'isolated', pages: [{ uuid: 'page-main', name: 'main', schematicUuid: 'sch-main' }], clientVersion: '4.1.126', boundAt: new Date().toISOString() } as any; },
     async readback(input: any) {
+      assert.equal('expectedSourceHash' in input.target, false, 'target must strictly match PowerEdaWritebackTargetSchema');
       calls.push('readback');
       const snapshot = writebackSnapshot('read-only');
       if (hostMpn) snapshot.components.find((component: any) => component.refdes === 'C2')!.mpn = hostMpn;
@@ -56,15 +58,26 @@ function makeProvider() {
       } as any;
     },
     async preview(input: any) {
+      assert.equal('expectedSourceHash' in input.target, false, 'target must strictly match PowerEdaWritebackTargetSchema');
       calls.push('preview');
+      previewActions.push(...input.actions);
       return {
         format: 'harderagent-eda-writeback-preview-v1', status: 'ready', previewId: randomUUID(), requestHash: 'b'.repeat(64),
         target: input.target, host: await provider.bind({} as any), expectedSourceHash: input.expectedSourceHash, sourceHash: input.expectedSourceHash,
-        actions: input.actions.map((action: any) => ({ actionId: action.actionId, kind: action.kind, supported: true, unsupportedReason: null, conflictReason: null, component: action.component, old: { properties: {}, mpn: null, library: {}, pins: [] }, new: { properties: {}, mpn: null, library: {}, pins: [] }, changes: [{ field: action.property, before: action.before, after: action.after }], constraints: [], requiresReview: false, request: action })),
+        actions: input.actions.map((action: any) => ({
+          actionId: action.actionId, kind: action.kind, supported: true, unsupportedReason: null, conflictReason: null,
+          component: action.kind === 'add_parallel_capacitor' ? action.anchor : action.component,
+          old: { properties: {}, mpn: null, library: {}, pins: [] }, new: { properties: {}, mpn: null, library: {}, pins: [] },
+          changes: action.kind === 'add_parallel_capacitor'
+            ? [{ field: 'add_parallel_component', before: null, after: action.refdes }]
+            : [{ field: action.property, before: action.before, after: action.after }],
+          constraints: [], requiresReview: action.kind === 'add_parallel_capacitor', request: action,
+        })),
         blockedReasons: [], warnings: [], createdAt: new Date().toISOString(),
       } as any;
     },
     async apply(input: any) {
+      assert.equal('expectedSourceHash' in input.target, false, 'target must strictly match PowerEdaWritebackTargetSchema');
       calls.push('apply');
       return {
         format: 'harderagent-eda-writeback-apply-v1', status: 'applied', requestId: input.requestId, previewId: input.preview.previewId,
@@ -80,6 +93,7 @@ function makeProvider() {
       } as any;
     },
     async undo(input: any) {
+      assert.equal('expectedSourceHash' in input.target, false, 'target must strictly match PowerEdaWritebackTargetSchema');
       calls.push('undo'); undoCount += 1;
       return {
         status: 'undone', requestId: input.requestId, changeToken: input.changeToken, sourceHashBefore: input.expectedAfterSourceHash,
@@ -90,7 +104,7 @@ function makeProvider() {
     },
     async recover() { return { status: 'none' } as any; },
   };
-  return { provider, calls, undoCount: () => undoCount, setHostMpn: (value: string | null) => { hostMpn = value; } };
+  return { provider, calls, previewActions, undoCount: () => undoCount, setHostMpn: (value: string | null) => { hostMpn = value; } };
 }
 
 async function setup(t: TestContext, provider: PowerEdaWritebackProvider) {
@@ -226,4 +240,96 @@ test('EDA mock safe bridge applies host + design copy, then undo host + design a
   }
   assert.equal(mock2.undoCount(), 1);
   second.store.transaction = originalTransaction;
+});
+
+test('add_parallel_capacitor wires through main optimize -> preview -> apply -> workbench graph -> undo cleanly', async t => {
+  const mock = makeProvider();
+  const { app, project, design, runId } = await setup(t, mock.provider);
+  const cap = design.graph.decoupling.find(item => item.refdes === 'C2')!;
+  const optimize = await app.inject({
+    method: 'POST',
+    url: `/api/projects/${project.id}/power/optimizations`,
+    payload: {
+      baseDesignRevision: design.revision,
+      baselineAnalysisId: runId,
+      constraints: {
+        unlockedCapacitorIds: [cap.id],
+        candidateCapacitors: [{
+          id: 'par-100u',
+          capacitorId: cap.id,
+          actionKind: 'add_parallel_capacitor',
+          mpn: 'CL31A107M6HNNNE',
+          capacitanceF: 100e-6,
+          esrOhm: 0.002,
+          eslH: 8e-10,
+          ratedVoltageV: 10,
+          tolerancePct: 20,
+          tempDeratingPct: 10,
+          biasDeratingPct: 20,
+          conditions: 'parallel test',
+          evidence: 'unit bridge test',
+          parallelDevice: {
+            libraryUuid: 'lib-cap',
+            deviceUuid: 'dev-cap-100u',
+            symbolUuid: 'sym-cap',
+            footprintUuid: 'fp-cap',
+            name: '100uF_C0805',
+            mpn: 'CL31A107M6HNNNE',
+            manufacturer: 'Samsung',
+            supplierPart: 'C15415',
+            supplierFootprint: 'C0603',
+            refdes: 'C9',
+          },
+        }],
+        candidateCapacitanceF: [],
+        candidateVoltageRatingV: [],
+        allowPinChangeSubstitution: false,
+        maxRounds: 3,
+        maxDurationMs: 120000,
+        requireStableBeforeApply: false,
+      },
+      requestId: randomUUID(),
+    },
+  });
+  assert.equal(optimize.statusCode, 200, optimize.body);
+  const proposal = optimize.json().proposals[0];
+  assert.equal(proposal.status, 'applicable', JSON.stringify(proposal));
+  assert.equal(proposal.edits[0].kind, 'add_parallel_capacitor');
+  assert.equal(proposal.edits[0].refdes, 'C9');
+
+  const target = { sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', hostProjectUuid: 'HOST-1', hostProjectPath: 'C:/isolated/test.eprj3', pageUuids: ['page-main'], expectedSourceHash: 'b'.repeat(64) };
+  const preview = await app.inject({
+    method: 'POST',
+    url: `/api/projects/${project.id}/power/apply/preview`,
+    payload: { baseDesignRevision: design.revision, baseDesignId: design.id, baseGraphHash: design.graphHash, proposalId: proposal.id, edaTarget: target },
+  });
+  assert.equal(preview.statusCode, 200, preview.body);
+  assert.equal(mock.previewActions[0].kind, 'add_parallel_capacitor');
+  assert.equal(mock.previewActions[0].refdes, 'C9');
+  assert.equal(mock.previewActions[0].device.mpn, 'CL31A107M6HNNNE');
+  assert.deepEqual(mock.previewActions[0].nets, { pin1: 'VOUT_3V3', pin2: 'GND' });
+
+  const apply = await app.inject({
+    method: 'POST',
+    url: `/api/projects/${project.id}/power/apply`,
+    payload: { baseDesignRevision: design.revision, baseDesignId: design.id, baseGraphHash: design.graphHash, proposalId: proposal.id, requestId: randomUUID(), allowEdaWrite: true, edaTarget: target, edaPreviewId: preview.json().previewId },
+  });
+  assert.equal(apply.statusCode, 201, apply.body);
+  assert.equal(apply.json().change.edaWrite, 'verified');
+
+  const ws = (await app.inject(`/api/projects/${project.id}/power`)).json() as PowerWorkspace;
+  assert.ok(ws.design!.graph.decoupling.some(item => item.refdes === 'C2' && item.nominalF === cap.nominalF), 'anchor C2 must stay untouched');
+  const addedC9 = ws.design!.graph.decoupling.find(item => item.refdes === 'C9');
+  assert.ok(addedC9 && addedC9.nominalF === 100e-6);
+
+  const undo = await app.inject({
+    method: 'POST',
+    url: `/api/projects/${project.id}/power/undo`,
+    payload: { baseDesignRevision: ws.design!.revision, expectedAfterGraphHash: ws.design!.graphHash, requestId: randomUUID() },
+  });
+  assert.equal(undo.statusCode, 200, undo.body);
+  assert.equal(undo.json().change.status, 'undone');
+  assert.equal(mock.undoCount(), 1);
+  const wsAfterUndo = (await app.inject(`/api/projects/${project.id}/power`)).json() as PowerWorkspace;
+  assert.equal(wsAfterUndo.design!.graph.decoupling.some(item => item.refdes === 'C9'), false);
 });

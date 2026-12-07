@@ -51,8 +51,19 @@ export async function researchModule(
   for (let round = input.task.rounds; round < 12; round++) {
     if (options.signal?.aborted) throw new ModelError('cancelled', '模块研究已取消');
     onRound();
-    const result = await completion(options, messages, researchTools);
-    if (!result.tool_calls?.length) throw new ModelError('proposal_missing', '子代理未通过提案工具返回结果；文字回复不能作为研究结果');
+    if (round === 10 && options.timeoutMs === undefined) {
+      messages.push({
+        role: 'user',
+        content: '研究轮次即将到达上限：请立即调用 proposal_submit 提交目前已通过 parts_search 取得的真实候选（未读到原文证据的电气字段填 null 并列入 pending；若未成功读取手册原文则 citations 填 []，切勿编造引用）。',
+      });
+    }
+    const choice = (round === 11 && options.timeoutMs === undefined)
+      ? { type: 'function', function: { name: 'proposal_submit' } }
+      : 'required';
+    const result = await completion(options, messages, researchTools, choice);
+    if (!result.tool_calls?.length) {
+      throw new ModelError('proposal_missing', '子代理未通过提案工具返回结果；文字回复不能作为研究结果');
+    }
     messages.push({ role: 'assistant', content: result.content ?? null, tool_calls: result.tool_calls });
     for (const call of result.tool_calls) {
       let args: unknown;
@@ -63,7 +74,12 @@ export async function researchModule(
         try {
           value = await execute(call.function.name, args);
           if (call.function.name === 'proposal_submit') return ProposalInputSchema.parse(args);
-        } catch (error) { value = { error: 'tool_failed', reason: error instanceof Error ? error.message.slice(0, 2000) : '工具失败' }; }
+        } catch (error) {
+          const reason = error instanceof z.ZodError
+            ? error.issues.slice(0, 8).map(i => `${i.path.join('.') || '$'}: ${i.message}`).join('；')
+            : error instanceof Error ? error.message.slice(0, 2000) : '工具失败';
+          value = { error: 'tool_failed', reason };
+        }
       }
       messages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(value) });
     }

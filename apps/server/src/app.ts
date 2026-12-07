@@ -10,14 +10,15 @@ import {
   type ModelCapability, type EdaCapability, type RunEvent,
   StartResearchSchema, SearchPartsSchema, SelectCandidateSchema, ConfirmSelectionSchema, CandidateSchema,
   CaptureSchematicSchema, PatchRequirementsSchema, UpdateDesignSettingsSchema, ApplyDesignConstraintsSchema, AnalyzeRequirementsSchema,
-  ImportPowerGraphSchema, ImportEdaPowerSchema, UpdatePowerGraphSchema, SaveSequenceSchema, SaveScenariosSchema,
+  ImportPowerGraphSchema, ImportEdaPowerSchema, ImportArchivePowerSchema, UpdatePowerGraphSchema, SaveSequenceSchema, SaveScenariosSchema,
   StartPowerAnalysisSchema, StartOptimizationSchema, ApplyProposalSchema, PreviewEdaProposalSchema, UndoChangeSchema, ExportPowerSchema, SaveClosedLoopTemplateSchema,
   ImportPowerGraphSchema as _ImportPowerGraphSchema, MeasurementImportSchema, EngineAvailabilitySchema,
+  GenerateSchematicRequestSchema, GeneratePcbLayoutRequestSchema,
 } from '@harderagent/contracts';
 import { converse, probeModel, listModels, ModelError } from '@harderagent/agent';
 import {
-  inspectEda, createEdaPartsProvider, createSchematicProvider, createPowerEdaProvider, createPowerEdaWritebackProvider, LibraryError,
-  type PartsProvider, type SchematicProvider, type PowerEdaProvider, type PowerEdaWritebackProvider,
+  inspectEda, createEdaPartsProvider, createSchematicProvider, createPowerEdaProvider, createPowerEdaWritebackProvider, createEdaBuilderProvider, LibraryError,
+  type PartsProvider, type SchematicProvider, type PowerEdaProvider, type PowerEdaWritebackProvider, type EdaBuilderProvider,
 } from '@harderagent/eda-adapter';
 import { Store, AppError } from './store.js';
 import { ResearchEngine } from './research.js';
@@ -25,6 +26,9 @@ import { Schematics, svgWithoutGrid } from './schematics.js';
 import { Credentials } from './credentials.js';
 import { drawingPreflight, designMarkdown } from './preflight.js';
 import { PowerService } from './power/service.js';
+import { EdaDesignService } from './pcb.js';
+import { createWorkspaceTools } from './agent-tools.js';
+import { buildManufacturingReport, exportManufacturingArtifacts } from './manufacturing.js';
 import type { Evidence } from '@harderagent/contracts';
 
 export type AppOptions = {
@@ -32,7 +36,7 @@ export type AppOptions = {
   edaProbe?: (path: string) => Promise<EdaCapability>; modelTimeoutMs?: number;
   partsProvider?: PartsProvider; readSource?: (url: string, signal?: AbortSignal) => Promise<Evidence>; researchSource?: 'live' | 'test';
   schematicProvider?: SchematicProvider; powerProvider?: PowerEdaProvider;
-  powerWritebackProvider?: PowerEdaWritebackProvider;
+  powerWritebackProvider?: PowerEdaWritebackProvider; edaBuilderProvider?: EdaBuilderProvider;
 };
 export async function createApp(options: AppOptions) {
   const app = Fastify({ logger: false, bodyLimit: 64000 });
@@ -54,6 +58,7 @@ export async function createApp(options: AppOptions) {
   const schematics = new Schematics(store, options.schematicProvider ?? createSchematicProvider(() => store.settings().cliPath), resolve(options.dataDir));
   const powerWritebackProvider = options.powerWritebackProvider ?? createPowerEdaWritebackProvider(() => store.settings().cliPath, { journalDir: resolve(options.dataDir, 'eda-writeback-journal') });
   const power = new PowerService(store, options.powerProvider ?? createPowerEdaProvider(() => store.settings().cliPath), resolve(options.dataDir), powerWritebackProvider);
+  const edaDesign = new EdaDesignService(store, options.edaBuilderProvider ?? createEdaBuilderProvider(() => store.settings().cliPath), power, resolve(options.dataDir));
   const jobs = new Map<string, { controller: AbortController; promise: Promise<void> }>();
   const streams = new Set<ServerResponse>();
   let shuttingDown = false;
@@ -127,20 +132,24 @@ export async function createApp(options: AppOptions) {
         const pendingResearch = store.runEvents(id).some(e => e.kind === 'tool' && e.payload.name === 'request_research' && e.payload.access === 'research_request');
         const context = store.requirements.context(id), detail = store.detail(run.projectId);
         detail.messages = detail.messages.filter(m => context.messageIds.includes(m.id));
-        const answer = await converse({ settings: store.settings(), apiKey: key(), signal: controller.signal, timeoutMs: options.modelTimeoutMs, runtime: context,
+        const wsTools = createWorkspaceTools({ projectId: run.projectId, dataDir: options.dataDir, store, research, edaDesign, power });
+        const answer = await converse({ settings: store.settings(), apiKey: key(), signal: controller.signal, timeoutMs: options.modelTimeoutMs, runtime: context, workspaceTools: wsTools.adapter,
           onResponseStart: () => {
             clearTimeout(timer); timer = undefined; partial = ''; published = ''; responseId = randomUUID();
             store.addEvent(id, 'assistant_delta', { responseId, reset: true, text: '' });
           },
           onText: text => { partial += text; if (!timer) { timer = setTimeout(flush, 40); timer.unref(); } },
           onToolIssue: ({ name, code, issues }) => store.addEvent(id, 'notice', JSON.parse(safeJson({ code: 'conversation_tool_rejected', name, error: code, issues }))),
-        }, detail, name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : name === 'propose_requirements' ? 'requirement_proposal' : 'read_only' }), pendingResearch, store.requirements.ledger(run.projectId));
+        }, detail, name => store.addEvent(id, 'tool', { name, access: name === 'request_research' ? 'research_request' : name === 'propose_requirements' ? 'requirement_proposal' : wsTools.accessFor(name) }), pendingResearch, store.requirements.ledger(run.projectId));
         clearTimeout(timer); flush();
         answer.content = hide(answer.content);
         if (shuttingDown) { store.setState(id, 'blocked', '服务曾中断，请核对后手动恢复', true); return; }
         if (controller.signal.aborted) { store.setState(id, 'cancelled', '已停止本次需求对话；已保存的需求仍保留'); return; }
         if (store.project(run.projectId).revision !== run.revision) { store.setState(id, 'blocked', '需求修订已变更，旧回复未写入'); return; }
-        if (answer.analysis) store.requirements.applyAnalysis(run.projectId, id, JSON.parse(safeJson(answer.analysis)));
+        if (answer.analysis) {
+          store.requirements.applyAnalysis(run.projectId, id, JSON.parse(safeJson(answer.analysis)));
+          wsTools.syncRevisionsToLatest();
+        }
         const currentRun = store.run(id);
         if (answer.researchRequested) research.start(run.projectId, currentRun.revision, undefined, { runId: id, answer: answer.content });
         else { store.addAssistant(currentRun, answer.content); store.setState(id, 'completed'); }
@@ -328,7 +337,34 @@ export async function createApp(options: AppOptions) {
   app.get('/api/projects/:id/research', async request => research.state(paramsId(request.params, 'id')));
   app.get('/api/eda/schematic-context', async () => schematics.context());
   app.get('/api/projects/:id/schematic', async request => schematics.state(paramsId(request.params, 'id')));
+  app.get('/api/projects/:id/schematic/report', async request => edaDesign.schematicReport(paramsId(request.params, 'id')));
   app.post('/api/projects/:id/schematic', async (request, reply) => reply.code(201).send(await schematics.capture(paramsId(request.params, 'id'), CaptureSchematicSchema.parse(request.body))));
+  app.post('/api/projects/:id/schematic/generate', { bodyLimit: 1_000_000 }, async (request, reply) => {
+    const input = GenerateSchematicRequestSchema.parse(JSON.parse(safeJson(request.body)));
+    return reply.code(201).send(await edaDesign.generateSchematic(paramsId(request.params, 'id'), input));
+  });
+  app.get('/api/projects/:id/pcb', async request => edaDesign.pcbState(paramsId(request.params, 'id')));
+  app.post('/api/projects/:id/pcb/layout', { bodyLimit: 1_000_000 }, async (request, reply) => {
+    const input = GeneratePcbLayoutRequestSchema.parse(JSON.parse(safeJson(request.body)));
+    return reply.code(201).send(await edaDesign.generatePcbLayout(paramsId(request.params, 'id'), input));
+  });
+  app.get('/api/projects/:id/manufacturing', async request => buildManufacturingReport(store, paramsId(request.params, 'id')));
+  app.post('/api/projects/:id/manufacturing/export', async (request, reply) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return reply.code(201).send(await exportManufacturingArtifacts(store, options.dataDir, paramsId(request.params, 'id')));
+  });
+  app.get('/api/projects/:id/pcb/svg/:artifactId', async (request, reply) => {
+    const query = z.object({ download: z.literal('1').optional() }).strict().parse(request.query);
+    const { metadata, file } = store.artifact(paramsId(request.params, 'id'), paramsId(request.params, 'artifactId'));
+    if (metadata.kind !== 'pcb-svg') throw new AppError(404, 'not_pcb_svg', '此文件不是 PCB 预览图纸');
+    const root = resolve(options.dataDir, 'artifacts'), target = resolve(root, file), rel = relative(root, target);
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new AppError(403, 'invalid_artifact', '文件位置不被允许');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Content-Security-Policy', "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox");
+    reply.header('Cache-Control', 'private, max-age=31536000, immutable');
+    if (query.download) reply.header('Content-Disposition', `attachment; filename="${metadata.name}"`);
+    return reply.type('image/svg+xml').send(await readFile(target));
+  });
   app.get('/api/projects/:id/schematic/svg/:artifactId', async (request, reply) => {
     const query = z.object({ view: z.enum(['original', 'clean-v1']).default('original'), download: z.literal('1').optional() }).strict().parse(request.query);
     const { metadata, file } = store.artifact(paramsId(request.params, 'id'), paramsId(request.params, 'artifactId'));
@@ -362,10 +398,19 @@ export async function createApp(options: AppOptions) {
     return power.engineStatus(query.force === '1');
   });
   app.post('/api/power/engines/check', async request => { z.object({}).strict().parse(request.body); return power.engineStatus(true); });
-  app.get('/api/eda/power-context', async () => power.edaContext());
+  app.get('/api/eda/local-projects', async () => power.edaDiscovery());
+  app.get('/api/eda/power-context', async request => {
+    const query = z.object({ sessionId: z.string().min(1).max(200).optional() }).strict().parse(request.query);
+    return power.edaContext(query.sessionId);
+  });
   app.post('/api/projects/:id/power/import', { bodyLimit: 8_000_000 }, async (request, reply) => {
     const input = ImportPowerGraphSchema.parse(JSON.parse(safeJson(request.body)));
     const design = await power.importSnapshot(paramsId(request.params, 'id'), input.baseRevision, input.template, input.snapshot, input.mergeIntoExisting);
+    return reply.code(201).send(design);
+  });
+  app.post('/api/projects/:id/power/import-archive', { bodyLimit: 512_000 }, async (request, reply) => {
+    const input = ImportArchivePowerSchema.parse(JSON.parse(safeJson(request.body)));
+    const design = await power.importArchive(paramsId(request.params, 'id'), input);
     return reply.code(201).send(design);
   });
   app.post('/api/projects/:id/power/import-eda', { bodyLimit: 2_000_000 }, async (request, reply) => {
@@ -486,9 +531,10 @@ export async function createApp(options: AppOptions) {
     for (const job of jobs.values()) job.controller.abort();
     await research.close();
     await schematics.close();
+    await edaDesign.close();
     await power.close();
     await Promise.allSettled([...jobs.values()].map(job => job.promise));
   });
   app.addHook('onClose', async () => { store.close(); });
-  return { app, store, research, schematics, power };
+  return { app, store, research, schematics, edaDesign, power };
 }

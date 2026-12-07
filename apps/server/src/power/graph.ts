@@ -9,21 +9,21 @@ import { hashValue, numberProp, stableStringify, uniqueBy } from './util.js';
 const STAGE_KINDS = new Set<PowerPartKind>(['buck', 'ldo', 'load_switch', 'external_source']);
 const PASSIVE_KINDS = new Set<PowerPartKind>(['inductor', 'capacitor', 'resistor']);
 const ALIASES: Record<Exclude<PowerPinRole, 'unknown'>, string[]> = {
-  vin: ['vin', 'vcc', 'vi', 'in', 'in+', 'vdd', 'pvin', 'avin', 'input', 'vin1', 'vin2'],
+  vin: ['vin', 'vcc', 'vi', 'in', 'in+', 'vdd', 'pvin', 'avin', 'input', 'vin1', 'vin2', 'vbus', '+5v', '5v'],
   vout: ['vout', 'vo', 'out', 'out+', 'output', 'vout1', 'vout2'],
-  en: ['en', 'enuvlo', 'on', 'shdn', 'run', 'cen', 'enable', 'en1'],
+  en: ['en', 'ce', 'enuvlo', 'on', 'shdn', 'run', 'cen', 'enable', 'en1'],
   pgood: ['pgood', 'pg', 'pg#', 'powergood', 'reset', 'sysok', 'ok'],
   fb: ['fb', 'vfb', 'vsense', 'sense', 'adj', 'fb1'],
   sw: ['sw', 'sw1', 'sw2', 'ph', 'lx', 'switch'],
-  gnd: ['gnd', 'agnd', 'pgnd', 'ep', 'vss', 'ground', 'gnd1', 'gnd2', 'gndpad'],
+  gnd: ['gnd', 'agnd', 'pgnd', 'dgnd', 'ep', 'vss', 'vssa', 'adjvss', 'vssadj', 'gndadj', 'adjgnd', 'com', 'ground', 'gnd1', 'gnd2', 'gndpad', ' pad', 'shell'],
   boot: ['boot', 'bst', 'bootstrap'],
   comp: ['comp', 'comp1', 'comp2'],
   ilim: ['ilim', 'clim', 'ilimit'],
   ss: ['ss', 'tr', 'softstart', 'ss1'],
   adj: ['adj', 'vadj'],
-  input: ['in', 'in+', 'vin', 'vcc', 'v+', 'input'],
-  output: ['out', 'out+', 'vout', 'v+', 'output'],
-  passive: ['1', '2', 'a', 'b', 'p', 'n'],
+  input: ['in', 'in+', 'vin', 'vcc', 'v+', 'input', 'vdd', 'vddio', 'vdda', 'avdd', 'dvdd', 'vbat', '3v3', '+3v3', '5v', '+5v'],
+  output: ['out', 'out+', 'vout', 'v+', 'output', 'vbus'],
+  passive: ['1', '2', 'a', 'b', 'p', 'n', 'nc'],
 };
 
 function normPin(value: string) {
@@ -34,21 +34,28 @@ function aliasesFor(role: Exclude<PowerPinRole, 'unknown'>) {
 }
 const ROLE_ALIASES = (Object.keys(ALIASES) as Array<Exclude<PowerPinRole, 'unknown'>>).filter(role => role !== 'passive').map(role => ({ role, aliases: aliasesFor(role) }));
 
-function resolvePin(component: EdaConnectivityComponent, pin: { number: string; name: string; net: string | null }): Pick<PowerPin, 'role' | 'roleSource' | 'evidence'> {
+function resolvePin(component: EdaConnectivityComponent, pin: { number: string; name: string; net: string | null; noConnect?: boolean }): Pick<PowerPin, 'role' | 'roleSource' | 'evidence'> {
   if (component.kind === 'unknown') return { role: 'unknown', roleSource: 'unresolved', evidence: 'EDA 未提供可识别的库/模板类型；需用户确认器件类型' };
-  if (PASSIVE_KINDS.has(component.kind)) {
-    return { role: 'passive', roleSource: component.kindSource === 'eda_library' ? 'library_map' : 'template_map', evidence: `${component.kind} 无源器件引脚；回流角色由真实地网络绑定，不按引脚名猜` };
+  if (PASSIVE_KINDS.has(component.kind) || component.kind === 'other' || component.kind === 'test_point') {
+    return { role: 'passive', roleSource: component.kindSource === 'eda_library' ? 'library_map' : 'template_map', evidence: `${component.kind} 引脚；回流角色由真实地网络绑定，不按引脚名猜` };
+  }
+  const nName = normPin(pin.name);
+  if ((pin.noConnect && !pin.net) || nName === 'nc') {
+    return { role: 'passive', roleSource: component.kindSource === 'eda_library' ? 'library_map' : 'template_map', evidence: 'NC 悬空/无电气连接引脚' };
   }
   if (component.kind === 'external_source') {
-    const name = normPin(pin.name);
     const gnd = aliasesFor('gnd');
-    if (gnd.has(name)) return { role: 'gnd', roleSource: 'template_map', evidence: '外部直流源模板 GND 引脚' };
-    if (name === 'vin' || name === 'in' || name === 'in+') return { role: 'vin', roleSource: 'template_map', evidence: '外部直流源模板输入引脚' };
+    if (gnd.has(nName)) return { role: 'gnd', roleSource: 'template_map', evidence: '外部直流源模板 GND 引脚' };
+    if (/^(cc\d*|dp\d*|dn\d*|d[+-]|sbu\d*|id|rx.*|tx.*)$/.test(nName)) return { role: 'passive', roleSource: 'library_map', evidence: '连接器非供电信号/配置引脚' };
+    if (nName === 'vin' || nName === 'in' || nName === 'in+') return { role: 'vin', roleSource: 'template_map', evidence: '外部直流源模板输入引脚' };
     return { role: 'output', roleSource: 'template_map', evidence: '外部直流源模板输出引脚' };
   }
   if (component.kind === 'load') {
-    if (ALIASES.gnd.map(normPin).includes(normPin(pin.name))) return { role: 'gnd', roleSource: 'template_map', evidence: '负载模板接地引脚' };
-    if (ALIASES.input.map(normPin).includes(normPin(pin.name))) return { role: 'input', roleSource: 'template_map', evidence: '负载模板输入引脚' };
+    if (ALIASES.gnd.map(normPin).includes(nName) || /^vss/.test(nName)) return { role: 'gnd', roleSource: 'template_map', evidence: '负载模板接地引脚' };
+    if (ALIASES.input.map(normPin).includes(nName) || /^vdd|^avdd|^dvdd|^vcc/.test(nName)) return { role: 'input', roleSource: 'template_map', evidence: '负载模板输入引脚' };
+    if (component.kindSource === 'eda_library' && nName && !/^(pwr|power|supply|vin|vcc|vdd)/.test(nName)) {
+      return { role: 'passive', roleSource: 'library_map', evidence: 'MCU/数字负载非供电信号 I/O 引脚' };
+    }
     return { role: 'unknown', roleSource: 'unresolved', evidence: '负载引脚名不在受支持模板中' };
   }
   if (component.kind === 'connector') {
@@ -57,6 +64,9 @@ function resolvePin(component: EdaConnectivityComponent, pin: { number: string; 
     return { role: 'unknown', roleSource: 'unresolved', evidence: '连接器电源引脚角色待确认' };
   }
   if (!STAGE_KINDS.has(component.kind)) return { role: 'unknown', roleSource: 'unresolved', evidence: '当前类型不在受支持电源模板中' };
+  if (/^(ron|rt|fsw|freq|sync|mode|vccx|bias|ith|ss\/tr)$/.test(nName)) {
+    return { role: 'passive', roleSource: component.kindSource === 'eda_library' ? 'library_map' : 'template_map', evidence: `${component.kind} 频率/偏置辅助配置引脚：${pin.name || pin.number}` };
+  }
   for (const { role, aliases } of ROLE_ALIASES) {
     if (aliases.has(normPin(pin.name)) || aliases.has(normPin(pin.number))) {
       if (component.kind === 'ldo' && role === 'sw') continue;
@@ -66,15 +76,49 @@ function resolvePin(component: EdaConnectivityComponent, pin: { number: string; 
   return { role: 'unknown', roleSource: 'unresolved', evidence: `${component.kind} 引脚 ${pin.name || pin.number} 不在受支持模板中` };
 }
 
+function parseEngineeringSpec(raw: string): { capF: number | null; indH: number | null; resOhm: number | null; ratedV: number | null } {
+  const s = raw.trim();
+  if (!s) return { capF: null, indH: null, resOhm: null, ratedV: null };
+  const scale: Record<string, number> = { p: 1e-12, n: 1e-9, u: 1e-6, 'µ': 1e-6, 'μ': 1e-6, m: 1e-3, '': 1, k: 1e3, K: 1e3, M: 1e6 };
+  let capF: number | null = null;
+  const capMatch = s.match(/(?:^|[^a-zA-Z0-9])(\d+(?:\.\d+)?)\s*([pnuµμm])?[fF](?:[^a-zA-Z]|$)/);
+  if (capMatch) {
+    const v = Number(capMatch[1]) * (scale[capMatch[2]?.toLowerCase() === 'm' ? 'm' : (capMatch[2]?.toLowerCase() ?? '')] ?? 1);
+    if (Number.isFinite(v) && v > 0) capF = v;
+  }
+  let indH: number | null = null;
+  const indMatch = s.match(/(?:^|[^a-zA-Z0-9])(\d+(?:\.\d+)?)\s*([nuµμm])?[hH](?:[^a-zA-Z]|$)/);
+  if (indMatch) {
+    const v = Number(indMatch[1]) * (scale[indMatch[2]?.toLowerCase() === 'm' ? 'm' : (indMatch[2]?.toLowerCase() ?? '')] ?? 1);
+    if (Number.isFinite(v) && v > 0) indH = v;
+  }
+  let resOhm: number | null = null;
+  const resMatch = s.match(/^(\d+(?:\.\d+)?)\s*([mkKM])?(?:[rRΩΩ]|ohm|OHM)?$/);
+  if (resMatch && (/[rRΩΩkKM]|ohm/i.test(s))) {
+    const unit = resMatch[2] ?? '';
+    const mult = unit === 'm' ? 1e-3 : unit === 'k' || unit === 'K' ? 1e3 : unit === 'M' ? 1e6 : 1;
+    const v = Number(resMatch[1]) * mult;
+    if (Number.isFinite(v) && v >= 0) resOhm = v;
+  }
+  let ratedV: number | null = null;
+  const voltMatch = s.match(/(?:\/|\s)(\d+(?:\.\d+)?)\s*[vV](?:[^a-zA-Z0-9]|$)/);
+  if (voltMatch) {
+    const v = Number(voltMatch[1]);
+    if (Number.isFinite(v) && v > 0) ratedV = v;
+  }
+  return { capF, indH, resOhm, ratedV };
+}
+
 function modelFor(component: EdaConnectivityComponent): PartModel {
 
   const p = component.properties;
   const num = (...keys: string[]) => { for (const key of keys) { const value = numberProp(p[key]); if (value != null) return value; } return null; };
   const text = (...keys: string[]) => { for (const key of keys) { const value = p[key]; if (typeof value === 'string' && value.trim()) return value.trim(); } return ''; };
   const source = text('modelSource');
-  const modelSource = component.kindSource === 'template' ? 'template' : source === 'datasheet' || source === 'library' || source === 'user' || source === 'measured' ? source : 'unknown';
+  const modelSource = component.kindSource === 'template' ? 'template' : source === 'datasheet' || source === 'library' || source === 'user' || source === 'measured' ? source : component.kindSource === 'eda_library' ? 'library' : 'unknown';
   const micro = num('nominalUF', 'capacitanceUF', 'uf');
   const nh = num('inductanceNH');
+  const parsedVal = parseEngineeringSpec(`${text('Value')} ${text('Voltage Rated')}`);
   return {
     vinMinV: num('vinMinV', 'inputVoltageMinV'), vinMaxV: num('vinMaxV', 'inputVoltageMaxV'),
     voutMinV: num('voutMinV'), voutMaxV: num('voutMaxV'), voutTypicalV: num('voutV', 'outputVoltageV', 'voutTypicalV'),
@@ -83,12 +127,12 @@ function modelFor(component: EdaConnectivityComponent): PartModel {
     efficiency: num('efficiency'), idleLossW: num('idleLossW'), uvloV: num('uvloV', 'uvlo'), dropoutV: num('dropoutV'),
     switchingFrequencyHz: num('switchingFrequencyHz', 'fswHz'), softStartMs: num('softStartMs', 'softStart'),
     thetaJaCPerW: num('thetaJaCPerW'), tjMaxC: num('tjMaxC'), powerLossW: num('powerLossW'),
-    inductanceH: num('inductanceH') ?? (nh != null ? nh * 1e-9 : null),
+    inductanceH: num('inductanceH') ?? (nh != null ? nh * 1e-9 : null) ?? (component.kind === 'inductor' ? parsedVal.indH : null),
     saturationCurrentA: num('saturationCurrentA', 'isatA'), rmsCurrentA: num('rmsCurrentA', 'irmsA'), dcrOhm: num('dcrOhm'),
-    capacitanceF: num('capacitanceF') ?? (micro != null ? micro * 1e-6 : null),
-    ratedVoltageV: num('ratedVoltageV', 'voltageRatingV'), esrOhm: num('esrOhm'), eslH: num('eslH') ?? (num('eslNH') != null ? num('eslNH')! * 1e-9 : null),
+    capacitanceF: num('capacitanceF') ?? (micro != null ? micro * 1e-6 : null) ?? (component.kind === 'capacitor' ? parsedVal.capF : null),
+    ratedVoltageV: num('ratedVoltageV', 'voltageRatingV') ?? (component.kind === 'capacitor' ? parsedVal.ratedV : null), esrOhm: num('esrOhm'), eslH: num('eslH') ?? (num('eslNH') != null ? num('eslNH')! * 1e-9 : null),
     tolerancePct: num('tolerancePct'), tempDeratingPct: num('tempDeratingPct'), biasDeratingPct: num('biasDeratingPct'),
-    resistanceOhm: num('resistanceOhm'),
+    resistanceOhm: num('resistanceOhm') ?? (component.kind === 'resistor' || component.kind === 'inductor' ? parsedVal.resOhm : null),
     controllerResponseTimeS: num('controllerResponseTimeS', 'responseTimeS'),
     controllerResponseSource: (() => { const value = text('controllerResponseSource'); return ['datasheet', 'measured', 'user'].includes(value) ? value as PartModel['controllerResponseSource'] : 'unknown'; })(),
     conditions: text('conditions'), modelSource, modelReference: text('modelReference', 'datasheetUrl'),
@@ -198,7 +242,7 @@ export function buildPowerGraph(snapshot: EdaConnectivitySnapshot, projectId: st
         if (pinNet(part, 'sw') === net) { kind = 'switch_node'; provenance = 'switch_pin'; }
         if (pinNet(part, 'fb') === net) { kind = 'feedback'; provenance = 'feedback_pin'; }
       }
-      if (kind === 'unknown' && parts.some(part => part.kind === 'load' && (part.pins.find(pin => pin.role === 'input')?.net === net))) { kind = 'load'; provenance = 'load_pin'; }
+      if (kind === 'unknown' && parts.some(part => part.kind === 'load' && part.pins.some(pin => (pin.role === 'input' || pin.role === 'vin') && pin.net === net))) { kind = 'load'; provenance = 'load_pin'; }
     }
     const rail = {
       id, name: net, net, kind, voltageTypicalV: source?.voltage ?? null, voltageMinV: null, voltageMaxV: null,
@@ -218,7 +262,7 @@ export function buildPowerGraph(snapshot: EdaConnectivitySnapshot, projectId: st
     const outputCaps: string[] = [];
     const inputCaps: string[] = [];
     const unknownFields: string[] = [];
-    if (!info.input) unknownFields.push('inputRailId');
+    if (!info.input && kind !== 'external_input') unknownFields.push('inputRailId');
     if (!info.output) unknownFields.push('outputRailId');
     if (part.pins.some(pin => pin.role === 'unknown')) unknownFields.push('pinRoles');
     if (!part.model.voutTypicalV) unknownFields.push('voutTypicalV');
@@ -310,7 +354,7 @@ export function buildPowerGraph(snapshot: EdaConnectivitySnapshot, projectId: st
     if (part.pins.some(pin => pin.role === 'unknown' && pin.net)) addUnknown(part.id, 'pinRoles', `器件 ${part.refdes} 有已连接但未解析的引脚角色`, true);
   }
   for (const stage of stages) {
-    if (!stage.inputRailId) addUnknown(stage.id, 'inputRailId', `${stage.refdes} 的输入电源网络未从模板引脚确认`, true);
+    if (!stage.inputRailId && stage.kind !== 'external_input') addUnknown(stage.id, 'inputRailId', `${stage.refdes} 的输入电源网络未从模板引脚确认`, true);
     if (!stage.outputRailId) addUnknown(stage.id, 'outputRailId', `${stage.refdes} 的输出电源轨未能由真实连接和电感确定`, true);
     if (!stage.pinRolesResolved) addUnknown(stage.id, 'pinRoles', `${stage.refdes} 有未映射引脚，不能判断完整电源关系`, true);
     if (stage.model.efficiency == null && (stage.kind === 'buck' || stage.kind === 'load_switch')) addUnknown(stage.id, 'efficiency', `${stage.refdes} 缺少效率/损耗模型；上游预算只能给出已知下界`, false);

@@ -54,6 +54,20 @@ try {
       warnings.push(`${target.name}: 读取 JLCEDA 网表失败：${error?.message || error}`);
     }
     if (typeof netlist !== 'string') netlist = String(netlist || '');
+    const netPropsByDesignator = new Map();
+    try {
+      const root = netlist.trim() ? JSON.parse(netlist) : null;
+      const walkNet = (node, depth = 0) => {
+        if (depth > 4 || !node || typeof node !== 'object') return;
+        if (Array.isArray(node)) { node.forEach(item => walkNet(item, depth + 1)); return; }
+        const obj = node;
+        const props = obj.props && typeof obj.props === 'object' ? obj.props : null;
+        const des = String(obj.designator ?? obj.refdes ?? obj.reference ?? props?.Designator ?? '').trim();
+        if (des && props) netPropsByDesignator.set(des, { ...(netPropsByDesignator.get(des) || {}), ...props });
+        for (const child of Object.values(obj)) walkNet(child, depth + 1);
+      };
+      walkNet(root);
+    } catch {}
     const components = [];
     let list = [];
     try { list = await eda.sch_PrimitiveComponent.getAll('part', false); }
@@ -92,8 +106,11 @@ try {
       for (const [key, value] of Object.entries(properties)) {
         if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') delete properties[key];
       }
-      if (typeof properties['Manufacturer Part'] === 'string') mpn = properties['Manufacturer Part'];
-      else if (typeof properties.MPN === 'string') mpn = properties.MPN;
+      const netProps = netPropsByDesignator.get(designator) || {};
+      if (typeof properties['Manufacturer Part'] === 'string' && properties['Manufacturer Part']) mpn = properties['Manufacturer Part'];
+      else if (typeof properties.MPN === 'string' && properties.MPN) mpn = properties.MPN;
+      else if (typeof netProps['Manufacturer Part'] === 'string' && netProps['Manufacturer Part']) mpn = netProps['Manufacturer Part'];
+      else if (typeof netProps.MPN === 'string' && netProps.MPN) mpn = netProps.MPN;
       components.push({ componentId, designator, name, mpn, properties, library, pins });
     }
     pages.push({ uuid: target.uuid, name: target.name, netlist, components });

@@ -47,9 +47,46 @@ function formatCapValue(farads: number): string {
   if (farads >= 1e-9) return `${Number((farads * 1e9).toPrecision(12))}nF`;
   return `${Number((farads * 1e12).toPrecision(12))}pF`;
 }
-function editsFor(cap: { id: string; partId: string; refdes: string; nominalF: number; esrOhm: number | null; eslH: number | null; ratedVoltageV: number | null }, candidate: CapacitorCandidate | null, mpnBefore: string | null, numeric: { capacitanceF: number; esrOhm: number | null; eslH: number | null; ratedVoltageV: number | null }, genericValue = false): OptimizationProposal['edits'] {
-  const afterMpn = candidate ? (genericValue ? null : candidate.mpn) : mpnBefore;
+function nextParallelRefdes(graph: PowerGraph): string {
+  const used = new Set(graph.parts.map(item => item.refdes.toUpperCase()));
+  let maxNum = 0;
+  for (const refdes of used) {
+    const match = /^C(\d+)$/i.exec(refdes);
+    if (match) maxNum = Math.max(maxNum, Number(match[1]));
+  }
+  let candidateNum = maxNum + 1;
+  while (used.has(`C${candidateNum}`)) candidateNum += 1;
+  return `C${candidateNum}`;
+}
+
+function editsFor(
+  cap: { id: string; partId: string; refdes: string; nominalF: number; esrOhm: number | null; eslH: number | null; ratedVoltageV: number | null },
+  candidate: CapacitorCandidate | null,
+  mpnBefore: string | null,
+  numeric: { capacitanceF: number; esrOhm: number | null; eslH: number | null; ratedVoltageV: number | null },
+  genericValue = false,
+  parallelRefdes?: string,
+): OptimizationProposal['edits'] {
   const data = candidate;
+  if (candidate?.actionKind === 'add_parallel_capacitor' && candidate.parallelDevice) {
+    return [{
+      kind: 'add_parallel_capacitor',
+      partId: cap.partId,
+      refdes: parallelRefdes ?? candidate.parallelDevice.refdes ?? cap.refdes,
+      field: 'parallel_capacitor',
+      before: cap.id,
+      after: numeric.capacitanceF,
+      preservesVout: true,
+      pinChange: false,
+      requiresReview: true,
+      physicalCandidate: true,
+      mpnBefore,
+      mpnAfter: candidate.parallelDevice.mpn,
+      conditionsAfter: candidate.conditions,
+      candidateData: data,
+    }];
+  }
+  const afterMpn = candidate ? (genericValue ? null : candidate.mpn) : mpnBefore;
   return [{
     kind: numeric.capacitanceF !== cap.nominalF ? 'change_capacitance' : numeric.esrOhm !== cap.esrOhm ? 'change_esr' : 'change_capacitance',
     partId: cap.partId, refdes: cap.refdes, field: 'capacitor', before: cap.nominalF,
@@ -59,14 +96,108 @@ function editsFor(cap: { id: string; partId: string; refdes: string; nominalF: n
     candidateData: data,
   }];
 }
-function applyCandidate(graph: PowerGraph, capId: string, data: CapacitorCandidate | null, numeric: { capacitanceF: number; esrOhm: number | null; eslH: number | null; ratedVoltageV: number | null }) {
+
+export function applyCapacitorCandidateToGraph(
+  graph: PowerGraph,
+  capId: string,
+  data: CapacitorCandidate | null,
+  numeric: { capacitanceF: number; esrOhm: number | null; eslH: number | null; ratedVoltageV: number | null },
+  options: { lockApplied?: boolean; parallelRefdes?: string } = {},
+): { cap: PowerGraph['decoupling'][number]; part: PowerGraph['parts'][number]; parallelRefdes?: string } | null {
   const eligibility = capacitorEligibility(graph, capId);
   if (!eligibility.ok || !eligibility.cap || !eligibility.part) return null;
   const cap = eligibility.cap, part = eligibility.part;
+  if (data?.actionKind === 'add_parallel_capacitor' && data.parallelDevice) {
+    const dev = data.parallelDevice;
+    const targetRefdes = options.parallelRefdes ?? dev.refdes ?? nextParallelRefdes(graph);
+    if (graph.parts.some(item => item.refdes === targetRefdes)) return null;
+    const newPartId = `${part.hostIds.pageUuid ?? 'host'}:parallel:${targetRefdes}`.slice(0, 300);
+    const newPart = structuredClone(part);
+    newPart.id = newPartId;
+    newPart.refdes = targetRefdes;
+    newPart.name = dev.name;
+    newPart.mpn = dev.mpn;
+    newPart.library = {
+      libraryUuid: dev.libraryUuid,
+      deviceUuid: dev.deviceUuid,
+      symbolUuid: dev.symbolUuid,
+      footprintUuid: dev.footprintUuid,
+      mapping: 'verified',
+    };
+    newPart.hostIds = { ...part.hostIds, componentId: newPartId, rawPrimitiveId: null };
+    newPart.locked = Boolean(options.lockApplied);
+    newPart.pins = part.pins.slice(0, 2).map((pin, idx) => ({
+      ...pin,
+      number: pin.number || String(idx + 1),
+      name: pin.name || pin.number || String(idx + 1),
+    }));
+    newPart.model = {
+      ...part.model,
+      capacitanceF: data.capacitanceF,
+      esrOhm: data.esrOhm,
+      eslH: data.eslH,
+      ratedVoltageV: data.ratedVoltageV,
+      tolerancePct: data.tolerancePct,
+      tempDeratingPct: data.tempDeratingPct,
+      biasDeratingPct: data.biasDeratingPct,
+      conditions: data.conditions,
+      modelSource: 'user',
+    };
+    newPart.properties = {
+      Value: formatCapValue(data.capacitanceF),
+      capacitanceF: data.capacitanceF,
+      esrOhm: data.esrOhm,
+      eslH: data.eslH,
+      ratedVoltageV: data.ratedVoltageV,
+      tolerancePct: data.tolerancePct,
+      tempDeratingPct: data.tempDeratingPct,
+      biasDeratingPct: data.biasDeratingPct,
+      conditions: data.conditions,
+      modelSource: 'user',
+      'Supplier Footprint': dev.supplierFootprint,
+      'Supplier Part': dev.supplierPart,
+    };
+    const capNewId = graph.decoupling.some(item => item.id === `cap:${targetRefdes}`) ? `cap:${newPartId}`.slice(0, 300) : `cap:${targetRefdes}`;
+    const newCap: PowerGraph['decoupling'][number] = {
+      id: capNewId,
+      partId: newPartId,
+      refdes: targetRefdes,
+      railId: cap.railId,
+      returnRailId: cap.returnRailId,
+      nominalF: numeric.capacitanceF,
+      quantity: 1,
+      tolerancePct: data.tolerancePct,
+      tempDeratingPct: data.tempDeratingPct,
+      biasDeratingPct: data.biasDeratingPct,
+      esrOhm: data.esrOhm,
+      eslH: data.eslH,
+      ratedVoltageV: data.ratedVoltageV,
+      manufacturerConditions: data.conditions,
+      unlocked: !options.lockApplied,
+      locked: Boolean(options.lockApplied),
+    };
+    graph.parts.push(newPart);
+    graph.decoupling.push(newCap);
+    for (const stage of graph.stages) {
+      if (stage.outputCapacitorPartIds.includes(part.id) || stage.outputRailId === cap.railId) {
+        if (!stage.outputCapacitorPartIds.includes(newPartId)) stage.outputCapacitorPartIds.push(newPartId);
+        stage.loopResponse = null;
+      }
+      if (stage.inputCapacitorPartIds.includes(part.id) || stage.inputRailId === cap.railId) {
+        if (!stage.inputCapacitorPartIds.includes(newPartId)) stage.inputCapacitorPartIds.push(newPartId);
+      }
+    }
+    return { cap: newCap, part: newPart, parallelRefdes: targetRefdes };
+  }
+
   cap.nominalF = numeric.capacitanceF;
   if (numeric.esrOhm != null) cap.esrOhm = numeric.esrOhm;
   if (numeric.eslH != null) cap.eslH = numeric.eslH;
   if (numeric.ratedVoltageV != null) cap.ratedVoltageV = numeric.ratedVoltageV;
+  if (options.lockApplied) {
+    cap.locked = true;
+    cap.unlocked = false;
+  }
   if (data) {
     const genericValue = !part.mpn && !part.library.libraryUuid && !part.library.deviceUuid;
     cap.tolerancePct = data.tolerancePct;
@@ -86,10 +217,12 @@ function applyCandidate(graph: PowerGraph, capId: string, data: CapacitorCandida
     part.model.tempDeratingPct = data.tempDeratingPct;
     part.model.biasDeratingPct = data.biasDeratingPct;
     part.model.conditions = data.conditions;
+    if (options.lockApplied) part.model.modelSource = 'user';
     part.properties = {
       ...part.properties, capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH,
       ratedVoltageV: data.ratedVoltageV, tolerancePct: data.tolerancePct, tempDeratingPct: data.tempDeratingPct,
       biasDeratingPct: data.biasDeratingPct, conditions: data.conditions,
+      ...(options.lockApplied ? { modelSource: 'user' } : {}),
       Value: formatCapValue(data.capacitanceF),
     };
   } else {
@@ -100,7 +233,7 @@ function applyCandidate(graph: PowerGraph, capId: string, data: CapacitorCandida
   for (const stage of graph.stages.filter(item => item.outputCapacitorPartIds.includes(cap.partId) || item.outputRailId === cap.railId)) {
     stage.loopResponse = null;
   }
-  return cap;
+  return { cap, part };
 }
 
 export function materializeCapacitorCandidate(graph: PowerGraph, data: CapacitorCandidate): { graph: PowerGraph; edit: OptimizationProposal['edits'][number] } | null {
@@ -110,10 +243,10 @@ export function materializeCapacitorCandidate(graph: PowerGraph, data: Capacitor
   const cap = eligibility.cap;
   const before = { nominalF: cap.nominalF, esrOhm: cap.esrOhm, eslH: cap.eslH, ratedVoltageV: cap.ratedVoltageV };
   const partBefore = eligibility.part.mpn;
-  const applied = applyCandidate(copy, cap.id, data, { capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH, ratedVoltageV: data.ratedVoltageV });
-  if (!applied) return null;
   const genericValue = !eligibility.part.mpn && !eligibility.part.library.libraryUuid && !eligibility.part.library.deviceUuid;
-  const edit = editsFor({ ...cap, ...before }, data, partBefore, { capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH, ratedVoltageV: data.ratedVoltageV }, genericValue)[0];
+  const applied = applyCapacitorCandidateToGraph(copy, cap.id, data, { capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH, ratedVoltageV: data.ratedVoltageV });
+  if (!applied) return null;
+  const edit = editsFor({ ...cap, ...before }, data, partBefore, { capacitanceF: data.capacitanceF, esrOhm: data.esrOhm, eslH: data.eslH, ratedVoltageV: data.ratedVoltageV }, genericValue, applied.parallelRefdes)[0];
   return { graph: copy, edit };
 }
 
@@ -152,14 +285,20 @@ export function optimize(input: {
     const partBefore = partRecord?.mpn ?? null;
     const genericBefore = !!partRecord && !partRecord.mpn && !partRecord.library.libraryUuid && !partRecord.library.deviceUuid;
     const capBefore = { nominalF: cap.nominalF, esrOhm: cap.esrOhm, eslH: cap.eslH, ratedVoltageV: cap.ratedVoltageV };
-    const applied = applyCandidate(graph, candidate.capId, candidate.data, candidate.values);
+    const applied = applyCapacitorCandidateToGraph(graph, candidate.capId, candidate.data, candidate.values);
     if (!applied) continue;
-    const key = stableStringify({ id: cap.id, cap: [cap.nominalF, cap.esrOhm, cap.eslH, cap.ratedVoltageV], mpn: graph.parts.find(item => item.id === cap.partId)?.mpn });
+    const key = stableStringify({
+      id: cap.id,
+      actionKind: candidate.data?.actionKind ?? 'change_value',
+      refdes: applied.cap.refdes,
+      cap: [applied.cap.nominalF, applied.cap.esrOhm, applied.cap.eslH, applied.cap.ratedVoltageV],
+      mpn: applied.part.mpn,
+    });
     if (seen.has(key)) continue;
     seen.add(key);
     rounds += 1;
     const analysis = analyze({ graph, sequence: input.sequence, profiles: input.profiles, scenario: input.scenario, baseline: input.baseline.baseline, engines: [] });
-    const edits = editsFor({ ...cap, ...capBefore }, candidate.data, partBefore, candidate.values, genericBefore);
+    const edits = editsFor({ ...cap, ...capBefore }, candidate.data, partBefore, candidate.values, genericBefore, applied.parallelRefdes);
     const before = score(input.baseline), after = score(analysis.result);
     const failures = candidateHardFailures(analysis.result);
     const baselineNodeStatus = new Map(input.baseline.nodes.map(node => [node.id, node.status]));

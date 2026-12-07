@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ClosedLoopArtifact, ClosedLoopRequest, ClosedLoopResult, ClosedLoopStatus } from './types.js';
 import { buildModel, UnsupportedInput, type ModelSpec } from './model.js';
+import { runMatlab } from './matlab.js';
 import { runNgspice } from './ngspice.js';
 import { computeMetrics, readTrace } from './trace.js';
 import { sha256 } from './hash.js';
@@ -14,12 +15,19 @@ export { buildModel, UnsupportedInput } from './model.js';
  * Conservative implementation matrix. A status is "supported" only when the exact
  * shared averaged network and controller form have a validated generator and run.
  */
-export const CLOSED_LOOP_CAPABILITIES = [
-  { engine: 'ngspice' as const, mode: 'analog' as const, status: 'supported' as const, reason: 'Corrected averaged network with per-branch shunt C+ESR+ESL and continuous PI; actual ngspice run required.' },
-  { engine: 'ngspice' as const, mode: 'digital' as const, status: 'supported_approximate' as const, reason: 'Two-phase sampled PI/hold with bounded aperture approximation; isolated recurrence validated, not exact-discrete. Actual ngspice run required.' },
-  { engine: 'matlab' as const, mode: 'analog' as const, status: 'unsupported' as const, reason: 'A native Simscape .slx generator/workspace exists, but the current model stops on a real algebraic-loop/zero-crossing failure; no completed raw trace, so not supported.' },
-  { engine: 'matlab' as const, mode: 'digital' as const, status: 'unsupported' as const, reason: 'Native discrete blocks exist in the generator, but no completed MATLAB digital trace; not fabricated.' },
-] as const;
+export interface ClosedLoopCapability {
+  readonly engine: 'ngspice' | 'matlab';
+  readonly mode: 'analog' | 'digital';
+  readonly status: 'supported' | 'supported_approximate' | 'unsupported';
+  readonly reason: string;
+}
+
+export const CLOSED_LOOP_CAPABILITIES: readonly ClosedLoopCapability[] = [
+  { engine: 'ngspice', mode: 'analog', status: 'supported', reason: 'Corrected averaged network with per-branch shunt C+ESR+ESL and continuous PI; actual ngspice run required.' },
+  { engine: 'ngspice', mode: 'digital', status: 'supported_approximate', reason: 'Two-phase sampled PI/hold with bounded aperture approximation; isolated recurrence validated, not exact-discrete. Actual ngspice run required.' },
+  { engine: 'matlab', mode: 'analog', status: 'supported', reason: 'Native Simscape Physical Signals branching averaged network with continuous PI and NE_TRAPEZOIDAL_ADVANCER solver (zero algebraic loops); actual MATLAB/Simulink run required.' },
+  { engine: 'matlab', mode: 'digital', status: 'supported', reason: 'Native Simscape PS Asynchronous Sample & Hold exact-discrete zero-delay ZOH PI (current_error_update_then_output, clamp anti-windup, computationDelaySamples=0); actual MATLAB/Simulink run required.' },
+];
 
 const FIDELITY = [
   'Bounded averaged one-source DAG model (source → branching Buck/LDO/load-switch stages → loads).',
@@ -81,13 +89,9 @@ export async function runClosedLoop(request: ClosedLoopRequest): Promise<ClosedL
     result.error = 'cancelled before start';
     return finish(result, 'cancelled', started);
   }
-  if (request.engine !== 'ngspice') {
-    result.unsupportedReason = 'MATLAB/Simulink 的同一网络/同一控制器忠实端口尚未完成；此前 S-function/ode15s 不被接受为闭环验收，因此明确不支持。';
-    return finish(result, 'unsupported', started);
-  }
-  const executable = request.enginePaths?.ngspice;
+  const executable = request.engine === 'ngspice' ? request.enginePaths?.ngspice : request.enginePaths?.matlab;
   if (!executable) {
-    result.unsupportedReason = '未提供显式 ngspice 可执行文件路径；不从 PATH/历史记录猜测。';
+    result.unsupportedReason = `未提供显式 ${request.engine} 可执行文件路径；不从 PATH/历史记录猜测。`;
     return finish(result, 'unsupported', started);
   }
   let spec: ModelSpec;
@@ -107,12 +111,14 @@ export async function runClosedLoop(request: ClosedLoopRequest): Promise<ClosedL
   result.topology = spec.topology;
   result.control = {
     ...spec.control,
-    exactDiscrete: false,
+    exactDiscrete: spec.control.mode === 'digital' && request.engine === 'matlab',
   };
 
   let run;
   try {
-    run = await runNgspice(spec, executable, request.artifactsRoot, request.signal);
+    run = request.engine === 'ngspice'
+      ? await runNgspice(spec, executable, request.artifactsRoot, request.signal)
+      : await runMatlab(spec, executable, request.artifactsRoot, request.signal);
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error);
     return finish(result, 'failed', started);

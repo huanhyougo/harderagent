@@ -1,0 +1,510 @@
+{
+  "foc": {
+    "rawImport": {
+      "parts": 74,
+      "rails": 60,
+      "stages": [
+        "U1(buck)",
+        "U3(ldo)",
+        "U4(ldo)",
+        "U49(external_input)"
+      ],
+      "decouplingCount": 9,
+      "caughtMultiSourceOn5V": true
+    },
+    "ngspiceAnalog": {
+      "status": "completed",
+      "durationMs": 318,
+      "metrics": {
+        "source": {
+          "railId": "rail:56:VCC",
+          "nominalV": 24,
+          "minV": 23.9592272,
+          "maxV": 24.0043236,
+          "steadyMeanV": 23.989355057573558,
+          "peakCurrentA": 0.159504658,
+          "startupPeakCurrentA": 17.5841041
+        },
+        "rails": [
+          {
+            "railId": "rail:1:_12V",
+            "nominalV": 12,
+            "minV": 11.9227936,
+            "maxV": 12.0778259,
+            "steadyMeanV": 11.999999477715313,
+            "steadyAveragedResidualPpV": 0.0007177000000009315,
+            "startupMaxV": 13.0695557
+          },
+          {
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": 3.26291128,
+            "maxV": 3.32436842,
+            "steadyMeanV": 3.297400000520333,
+            "steadyAveragedResidualPpV": 1.1109999999980857e-05,
+            "startupMaxV": 3.3070841
+          },
+          {
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": 4.997725,
+            "maxV": 4.997725,
+            "steadyMeanV": 4.997725000000308,
+            "steadyAveragedResidualPpV": 0,
+            "startupMaxV": 5.00336563
+          }
+        ],
+        "loads": [
+          {
+            "loadId": "load:U32",
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": 3.26051128,
+            "maxV": 3.32376842,
+            "steadyAveragedResidualPpV": 1.1109999999980857e-05,
+            "droopV": 0.03948872000000003,
+            "overshootV": 0.023768420000000123,
+            "recoveryMs": 0,
+            "recoveryVerified": true
+          },
+          {
+            "loadId": "load:U47",
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": 4.9972,
+            "maxV": 4.9972,
+            "steadyAveragedResidualPpV": 0,
+            "droopV": null,
+            "overshootV": null,
+            "recoveryMs": null,
+            "recoveryVerified": false
+          }
+        ],
+        "stages": [
+          {
+            "stageId": "stage:U1",
+            "kind": "buck",
+            "averagedInductorPeakA": 0.315821534,
+            "averagedInductorRmsA": 0.12245402031358865,
+            "saturationA": 2.2
+          },
+          {
+            "stageId": "stage:U3",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          },
+          {
+            "stageId": "stage:U4",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          }
+        ],
+        "coverage": {
+          "requestedStartS": 0,
+          "requestedEndS": 0.02,
+          "traceStartS": 2e-08,
+          "traceEndS": 0.02,
+          "startupCoverageComplete": false
+        }
+      }
+    },
+    "matlabAnalog": {
+      "status": "completed",
+      "version": "24.2.0.3070828 (R2024b) Update 7",
+      "durationMs": 72849,
+      "metrics": {
+        "source": {
+          "railId": "rail:56:VCC",
+          "nominalV": 24,
+          "minV": 23.9471527331706,
+          "maxV": 23.9923740782832,
+          "steadyMeanV": 23.977356131716288,
+          "peakCurrentA": 0.159604652566948,
+          "startupPeakCurrentA": 16.7395505493786
+        },
+        "rails": [
+          {
+            "railId": "rail:1:_12V",
+            "nominalV": 12,
+            "minV": 11.9223971946947,
+            "maxV": 12.0778996200576,
+            "steadyMeanV": 11.99999950388669,
+            "steadyAveragedResidualPpV": 0.0007110886396990423,
+            "startupMaxV": 13.0691072947835
+          },
+          {
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": 3.2628070597928,
+            "maxV": 3.32419294020677,
+            "steadyMeanV": 3.2973999999998655,
+            "steadyAveragedResidualPpV": 0,
+            "startupMaxV": 3.30707836757599
+          },
+          {
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": 4.99772499999967,
+            "maxV": 4.99772499999967,
+            "steadyMeanV": 4.997724999999549,
+            "steadyAveragedResidualPpV": 0,
+            "startupMaxV": 5.00341988827526
+          }
+        ],
+        "loads": [
+          {
+            "loadId": "load:U32",
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": 3.2604070597928,
+            "maxV": 3.32359294020677,
+            "steadyAveragedResidualPpV": 0,
+            "droopV": 0.039592940207199945,
+            "overshootV": 0.023592940206770052,
+            "recoveryMs": 0,
+            "recoveryVerified": true
+          },
+          {
+            "loadId": "load:U47",
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": 4.99719999999968,
+            "maxV": 4.99719999999968,
+            "steadyAveragedResidualPpV": 0,
+            "droopV": null,
+            "overshootV": null,
+            "recoveryMs": null,
+            "recoveryVerified": false
+          }
+        ],
+        "stages": [
+          {
+            "stageId": "stage:U1",
+            "kind": "buck",
+            "averagedInductorPeakA": 0.315961313315538,
+            "averagedInductorRmsA": 0.12245083887618707,
+            "saturationA": 2.2
+          },
+          {
+            "stageId": "stage:U3",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          },
+          {
+            "stageId": "stage:U4",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          }
+        ],
+        "coverage": {
+          "requestedStartS": 0,
+          "requestedEndS": 0.02,
+          "traceStartS": 0,
+          "traceEndS": 0.02,
+          "startupCoverageComplete": true
+        }
+      }
+    },
+    "matlabDigital": {
+      "status": "completed",
+      "durationMs": 55721,
+      "metrics": {
+        "source": {
+          "railId": "rail:56:VCC",
+          "nominalV": 24,
+          "minV": 16.6596858269101,
+          "maxV": 38.2177776530144,
+          "steadyMeanV": 23.63131851012742,
+          "peakCurrentA": 20.4758954403412,
+          "startupPeakCurrentA": 22.3267262360735
+        },
+        "rails": [
+          {
+            "railId": "rail:1:_12V",
+            "nominalV": 12,
+            "minV": -1.46195623429204,
+            "maxV": 26.5680746083674,
+            "steadyMeanV": 12.066512914842765,
+            "steadyAveragedResidualPpV": 27.67945257225772,
+            "startupMaxV": 28.7325773219579
+          },
+          {
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": -0.608036927719927,
+            "maxV": 3.80825478842943,
+            "steadyMeanV": 2.393100689771656,
+            "steadyAveragedResidualPpV": 4.350187808925533,
+            "startupMaxV": 3.94356153599758
+          },
+          {
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": -0.312971604727307,
+            "maxV": 5.32706726070792,
+            "steadyMeanV": 3.4705554677815025,
+            "steadyAveragedResidualPpV": 5.557543562872353,
+            "startupMaxV": 5.38694246947006
+          }
+        ],
+        "loads": [
+          {
+            "loadId": "load:U32",
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": -0.610436927719927,
+            "maxV": 3.80765478842943,
+            "steadyAveragedResidualPpV": 4.350187808925533,
+            "droopV": 3.910436927719927,
+            "overshootV": 0.5076547884294302,
+            "recoveryMs": null,
+            "recoveryVerified": false
+          },
+          {
+            "loadId": "load:U47",
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": -0.313496604727307,
+            "maxV": 5.32654226070792,
+            "steadyAveragedResidualPpV": 5.557543562872353,
+            "droopV": null,
+            "overshootV": null,
+            "recoveryMs": null,
+            "recoveryVerified": false
+          }
+        ],
+        "stages": [
+          {
+            "stageId": "stage:U1",
+            "kind": "buck",
+            "averagedInductorPeakA": 15.2329293022089,
+            "averagedInductorRmsA": 9.521279206769064,
+            "saturationA": 2.2
+          },
+          {
+            "stageId": "stage:U3",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          },
+          {
+            "stageId": "stage:U4",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          }
+        ],
+        "coverage": {
+          "requestedStartS": 0,
+          "requestedEndS": 0.02,
+          "traceStartS": 0,
+          "traceEndS": 0.02,
+          "startupCoverageComplete": true
+        }
+      }
+    },
+    "optimization": {
+      "proposalStatus": "applicable",
+      "summary": "同工况 averaged transient：最差 droop 0.039593 → 0.021732 V；硬限值违规 0。",
+      "improvement": {
+        "worstDroopBeforeV": 0.039592940207199945,
+        "worstDroopAfterV": 0.02173165706369984,
+        "upstreamCurrentBeforeA": 0.159604652566948,
+        "upstreamCurrentAfterA": 0.16708169412499,
+        "costDelta": null,
+        "changeCount": 1
+      },
+      "hardLimitViolations": [],
+      "missingCoverage": [
+        "环路相位/增益裕度未由 averaged transient 验证",
+        "板级热/thetaJA 未由 solver 验证",
+        "开关纹波与平均电感峰值不能作为饱和/纹波通过"
+      ],
+      "closedLoopComparison": {
+        "baselineRunId": "2f7d9385-67c9-40c6-89d1-656cb65e4182",
+        "candidateRunId": "62ac22ba-3ce8-43d8-a012-ed0072a9ec6a",
+        "baselineStatus": "completed",
+        "candidateStatus": "completed",
+        "absolute": {
+          "source.minV": -0.002286007613,
+          "source.maxV": 0.002201800317,
+          "source.startupPeakA": 0,
+          "source.peakA": 0.007477041558,
+          "load:load:U32.minV": 0.017861283144,
+          "load:load:U32.maxV": -0.017861283143,
+          "load:load:U32.droopV": -0.017861283144,
+          "load:load:U32.overshootV": -0.017861283143,
+          "load:load:U32.recoveryMs": 0,
+          "load:load:U32.residualPpV": 0,
+          "load:load:U47.minV": 0,
+          "load:load:U47.maxV": 0,
+          "load:load:U47.residualPpV": 0,
+          "rail:rail:1:_12V.minV": -0.016114152936,
+          "rail:rail:1:_12V.maxV": 0.016200925798,
+          "rail:rail:1:_12V.startupMaxV": -5.00173e-06,
+          "rail:rail:1:_12V.residualPpV": 8.5467772e-05,
+          "rail:rail:2:_3.3V.minV": 0.017861283144,
+          "rail:rail:2:_3.3V.maxV": -0.017861283143,
+          "rail:rail:2:_3.3V.startupMaxV": 0.006241186293,
+          "rail:rail:2:_3.3V.residualPpV": 0,
+          "rail:rail:3:_5V.minV": 0,
+          "rail:rail:3:_5V.maxV": 0,
+          "rail:rail:3:_5V.startupMaxV": 0,
+          "rail:rail:3:_5V.residualPpV": 0,
+          "stage:stage:U1.averagedInductorPeakA": 0.014555974788,
+          "stage:stage:U1.averagedInductorRmsA": 0.000313406043
+        },
+        "relative": {
+          "source.minV": -0.00954605,
+          "source.maxV": 0.00917708,
+          "source.startupPeakA": 0,
+          "source.peakA": 4.68472657,
+          "load:load:U32.minV": 0.54782372,
+          "load:load:U32.maxV": -0.53740887,
+          "load:load:U32.droopV": -45.11229287,
+          "load:load:U32.overshootV": -75.70605014,
+          "load:load:U47.minV": 0,
+          "load:load:U47.maxV": 0,
+          "rail:rail:1:_12V.minV": -0.13515867,
+          "rail:rail:1:_12V.maxV": 0.13413695,
+          "rail:rail:1:_12V.startupMaxV": -3.827e-05,
+          "rail:rail:1:_12V.residualPpV": 12.01928528,
+          "rail:rail:2:_3.3V.minV": 0.54742076,
+          "rail:rail:2:_3.3V.maxV": -0.53731187,
+          "rail:rail:2:_3.3V.startupMaxV": 0.18872206,
+          "rail:rail:3:_5V.minV": 0,
+          "rail:rail:3:_5V.maxV": 0,
+          "rail:rail:3:_5V.startupMaxV": 0,
+          "stage:stage:U1.averagedInductorPeakA": 4.60688514,
+          "stage:stage:U1.averagedInductorRmsA": 0.25594438
+        },
+        "hardLimitViolations": [],
+        "coverageNotes": [],
+        "averagedTransientPass": true
+      }
+    },
+    "postApplyVerification": {
+      "designRevision": 5,
+      "closedLoopStatus": "completed",
+      "metrics": {
+        "source": {
+          "railId": "rail:56:VCC",
+          "nominalV": 24,
+          "minV": 23.9448667255581,
+          "maxV": 23.9945758786,
+          "steadyMeanV": 23.97735578050128,
+          "peakCurrentA": 0.16708169412499,
+          "startupPeakCurrentA": 16.7395505493785
+        },
+        "rails": [
+          {
+            "railId": "rail:1:_12V",
+            "nominalV": 12,
+            "minV": 11.9062830417588,
+            "maxV": 12.0941005458554,
+            "steadyMeanV": 11.999999255912622,
+            "steadyAveragedResidualPpV": 0.0007965564118990187,
+            "startupMaxV": 13.0691022930533
+          },
+          {
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": 3.2806683429363,
+            "maxV": 3.30633165706328,
+            "steadyMeanV": 3.2973999999998598,
+            "steadyAveragedResidualPpV": 1.021405182655144e-14,
+            "startupMaxV": 3.31331955386897
+          },
+          {
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": 4.99772499999967,
+            "maxV": 4.99772499999967,
+            "steadyMeanV": 4.997724999999549,
+            "steadyAveragedResidualPpV": 0,
+            "startupMaxV": 5.00341988827526
+          }
+        ],
+        "loads": [
+          {
+            "loadId": "load:U32",
+            "railId": "rail:2:_3.3V",
+            "nominalV": 3.3,
+            "minV": 3.2782683429363,
+            "maxV": 3.30573165706328,
+            "steadyAveragedResidualPpV": 1.021405182655144e-14,
+            "droopV": 0.02173165706369984,
+            "overshootV": 0.00573165706328016,
+            "recoveryMs": 0,
+            "recoveryVerified": true
+          },
+          {
+            "loadId": "load:U47",
+            "railId": "rail:3:_5V",
+            "nominalV": 5,
+            "minV": 4.99719999999968,
+            "maxV": 4.99719999999968,
+            "steadyAveragedResidualPpV": 0,
+            "droopV": null,
+            "overshootV": null,
+            "recoveryMs": null,
+            "recoveryVerified": false
+          }
+        ],
+        "stages": [
+          {
+            "stageId": "stage:U1",
+            "kind": "buck",
+            "averagedInductorPeakA": 0.330517288104016,
+            "averagedInductorRmsA": 0.12276424491914624,
+            "saturationA": 2.2
+          },
+          {
+            "stageId": "stage:U3",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          },
+          {
+            "stageId": "stage:U4",
+            "kind": "ldo",
+            "averagedInductorPeakA": null,
+            "averagedInductorRmsA": null,
+            "saturationA": null
+          }
+        ],
+        "coverage": {
+          "requestedStartS": 0,
+          "requestedEndS": 0.02,
+          "traceStartS": 0,
+          "traceEndS": 0.02,
+          "startupCoverageComplete": true
+        }
+      }
+    }
+  },
+  "f280049c": {
+    "parts": 91,
+    "rails": 98,
+    "stages": [
+      "USB1(external_input)",
+      "U3(ldo)",
+      "U5(ldo)"
+    ],
+    "loads": [
+      "F280049CPZS@VDDIO"
+    ],
+    "decouplingCount": 22
+  }
+}

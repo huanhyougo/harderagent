@@ -218,6 +218,20 @@ export class ResearchEngine {
     for (const c of candidates) this.store.saveCatalog(projectId, c.id, c);
     return candidates;
   }
+  async searchBatch(projectId: string, queries: string[]): Promise<Record<string, Candidate[]>> {
+    this.store.project(projectId);
+    const clean = [...new Set(queries.map(q => q.trim()).filter(Boolean))].slice(0, 20);
+    const rawMap = this.options.parts.searchBatch
+      ? await this.options.parts.searchBatch(clean)
+      : Object.fromEntries(await Promise.all(clean.map(async q => [q, await this.options.parts.search(q)] as const)));
+    const result: Record<string, Candidate[]> = {};
+    for (const q of clean) {
+      const candidates = (rawMap[q] ?? []).map(c => CandidateSchema.parse(this.safe(c)));
+      for (const c of candidates) this.store.saveCatalog(projectId, c.id, c);
+      result[q] = candidates;
+    }
+    return result;
+  }
   private async execute(projectId: string, batchId: string, taskId: string, allowed: Set<string>, evidenceIds: Set<string>, name: string, raw: unknown, signal: AbortSignal): Promise<unknown> {
     const state = this.current(projectId, batchId), task = state.tasks.find(t => t.id === taskId)!;
     if (name === 'parts_search') {

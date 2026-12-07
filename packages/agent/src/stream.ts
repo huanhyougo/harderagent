@@ -17,8 +17,9 @@ async function readEvents(response: Response, consume: (event: string, data: str
     while (true) {
       const chunk = await reader.read();
       bytes += chunk.value?.byteLength ?? 0;
-      if (bytes > 1_000_000) throw new ModelError('model_invalid_stream', '模型流式响应超出大小限制');
+      if (bytes > 12_000_000) throw new ModelError('model_invalid_stream', '模型流式响应超出大小限制');
       buffer += decoder.decode(chunk.value, { stream: !chunk.done });
+      if (buffer.length > 1_000_000) throw new ModelError('model_invalid_stream', '模型流式响应超出大小限制');
       let end: number;
       while ((end = buffer.search(/[\r\n]/)) !== -1) {
         if (!chunk.done && buffer[end] === '\r' && end === buffer.length - 1) break;
@@ -76,7 +77,7 @@ export async function streamedMessage(response: Response, anthropic: boolean, on
           if (delta.id) { if (call.id && call.id !== delta.id) throw invalid(); call.id = delta.id; }
           call.function.name += delta.function?.name ?? '';
           call.function.arguments += delta.function?.arguments ?? '';
-          if (call.function.arguments.length > 20000) throw invalid();
+          if (call.function.arguments.length > 120000) throw invalid();
           calls.set(delta.index, call);
         }
         if (choice.finish_reason != null) reason(choice.finish_reason);
@@ -102,7 +103,7 @@ export async function streamedMessage(response: Response, anthropic: boolean, on
         } else if (raw.delta?.type === 'input_json_delta') {
           if (block.type !== 'tool_use' || typeof raw.delta.partial_json !== 'string') throw invalid();
           block.json += raw.delta.partial_json;
-          if (block.json.length > 20000) throw invalid();
+          if (block.json.length > 120000) throw invalid();
         }
       } else if (type === 'content_block_stop') {
         const block = blocks.get(raw.index);

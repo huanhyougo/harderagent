@@ -627,6 +627,10 @@ export function buildModel(request: ClosedLoopRequest): ModelSpec {
       warnings.push(`测试点 ${part.refdes} 接在已使用电源轨，不作为负载、源或反馈参与模型`);
       continue;
     }
+    if (part.kind === 'resistor' || part.kind === 'other' || part.kind === 'connector') {
+      warnings.push(`外围/辅助器件 ${part.refdes} (${part.kind}) 接在已使用电源轨，未单独作为动态受控负载支路建模`);
+      continue;
+    }
     fail(`器件 ${part.refdes} (${part.kind}) 接在已使用电源轨但未被建模为 stage/load/decoupling；拒绝把未知连接当成零负载`);
   }
 

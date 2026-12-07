@@ -81,12 +81,13 @@ type Topology = {
 
 /** 源派生但未解析/未落入正式 graph 关系的连接器件；可能在任意轨上形成负载/源/调节器。 */
 export function unresolvedInfluenceParts(graph: PowerGraph): PartRecord[] {
+  const powerNets = new Set(graph.rails.filter(rail => ['source', 'converted', 'load'].includes(rail.kind)).map(rail => rail.net));
   return graph.parts.filter(part => {
     if (!part.pins.some(pin => pin.net)) return false;
     if (part.kind === 'unknown') return true;
     if (part.kind === 'load') return !graph.loads.some(load => load.partId === part.id);
     if (['buck', 'ldo', 'load_switch', 'external_source'].includes(part.kind)) return !graph.stages.some(stage => stage.partId === part.id);
-    if (part.kind === 'capacitor') return !graph.decoupling.some(cap => cap.partId === part.id);
+    if (part.kind === 'capacitor') return part.pins.some(pin => pin.net != null && powerNets.has(pin.net)) && !graph.decoupling.some(cap => cap.partId === part.id);
     return false;
   });
 }

@@ -495,7 +495,10 @@ test('仅修改上电序列后旧候选不能应用（完整冻结身份校验�
   assert.equal(apply.statusCode, 409, apply.body);
 });
 
-test('未支持的 MATLAB 闭环组合返回 explicit unsupported，不启动替代 solver 或标 verified', async t => {
+test('未配置 MATLAB_PATH 时返回 explicit unsupported，不启动替代 solver 或标 verified', async t => {
+  const prevMatlab = process.env.MATLAB_PATH;
+  delete process.env.MATLAB_PATH;
+  t.after(() => { if (prevMatlab !== undefined) process.env.MATLAB_PATH = prevMatlab; else delete process.env.MATLAB_PATH; });
   const { app, projectId, design, scenario } = await setupAnalyzed(t);
   const started = await app.inject({ method: 'POST', url: `/api/projects/${projectId}/power/analyses`, payload: {
     baseDesignRevision: design.revision, scenarioId: scenario.id, engines: [], thresholdProfile: 'strict',

@@ -9,6 +9,8 @@ export * from './parts.js';
 export * from './schematic.js';
 export * from './power.js';
 export * from './power-writeback.js';
+export * from './eprj2.js';
+export * from './pcb.js';
 export function meetsMinimum(version: string, minimum = '4.1.70'): boolean {
   const a = version.split('.').map(Number), b = minimum.split('.').map(Number);
   for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return (a[i] ?? 0) > b[i]; }

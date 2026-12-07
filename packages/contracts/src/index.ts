@@ -22,7 +22,7 @@ export const RunEventSchema = z.object({
   payload: z.record(z.string(), z.unknown()), createdAt: z.string(),
 });
 export const ArtifactSchema = z.object({
-  id: Id, projectId: Id, revision: z.number().int(), kind: z.enum(['project-json', 'schematic-svg', 'design-json', 'design-markdown', 'power-json', 'power-markdown', 'power-comparison-json']),
+  id: Id, projectId: Id, revision: z.number().int(), kind: z.enum(['project-json', 'schematic-svg', 'pcb-svg', 'bom-csv', 'cpl-csv', 'design-json', 'design-markdown', 'power-json', 'power-markdown', 'power-comparison-json']),
   name: z.string(), mediaType: z.string(), size: z.number().int(), source: z.enum(['local', 'eda']), createdAt: z.string(),
 });
 export const ProjectDetailSchema = z.object({
@@ -97,3 +97,4 @@ export * from './research.js';
 export * from './schematic.js';
 export * from './requirements.js';
 export * from './power.js';
+export * from './pcb.js';

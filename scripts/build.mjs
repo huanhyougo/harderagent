@@ -12,4 +12,5 @@ await copyFile('packages/eda-adapter/src/library-read.js', 'apps/server/dist/lib
 await copyFile('packages/eda-adapter/src/schematic-read.js', 'apps/server/dist/schematic-read.js');
 await copyFile('packages/eda-adapter/src/power-read.js', 'apps/server/dist/power-read.js');
 await copyFile('packages/eda-adapter/src/power-write.js', 'apps/server/dist/power-write.js');
+await copyFile('packages/eda-adapter/src/eda-build.js', 'apps/server/dist/eda-build.js');
 await cp('apps/server/src/power/closed-loop/matlab', 'apps/server/dist/matlab', { recursive: true });

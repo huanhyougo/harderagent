@@ -139,7 +139,7 @@ function SystemGraph({ state, onModule }: { state: ResearchState | null; onModul
   });
   const width = cols * 280 - 68, height = Math.max(200, ...positions.map(p => p.y + 90));
   return <div className="system-graph"><div className="graph-heading"><strong>系统框图</strong><span>点击模块查看候选</span><small>模块关系草案</small></div>{tasks.length ? <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="系统模块关系图">
-    <defs><marker id="module-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#809378" /></marker></defs>
+    <defs><marker id="module-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#38bdf8" /></marker></defs>
     {state?.plan?.interfaces.map((edge, i) => {
       const from = tasks.findIndex(t => t.module.key === edge.from), to = tasks.findIndex(t => t.module.key === edge.to);
       if (from < 0 || to < 0) return null;
@@ -149,11 +149,11 @@ function SystemGraph({ state, onModule }: { state: ResearchState | null; onModul
       const x2 = b.x + (horizontal ? direction > 0 ? 0 : 172 : 86), y2 = b.y + (horizontal ? 29 : direction > 0 ? 0 : 58);
       const middleX = (x1 + x2) / 2, middleY = (y1 + y2) / 2;
       const path = horizontal ? `M${x1},${y1} C${middleX},${y1} ${middleX},${y2} ${x2},${y2}` : `M${x1},${y1} L${x2},${y2}`;
-      return <g key={i}><path d={path} fill="none" stroke="#aeb9a7" strokeWidth="1.5" markerEnd="url(#module-arrow)" /><text x={horizontal ? middleX : middleX + 12} y={horizontal ? middleY - 9 : middleY + 3} textAnchor={horizontal ? 'middle' : 'start'} fontSize="10" fill="#657f5d">{edge.label.slice(0, 16)}</text></g>;
+      return <g key={i}><path d={path} fill="none" stroke="#22d3ee" strokeOpacity="0.6" strokeWidth="1.5" markerEnd="url(#module-arrow)" /><text x={horizontal ? middleX : middleX + 12} y={horizontal ? middleY - 9 : middleY + 3} textAnchor={horizontal ? 'middle' : 'start'} fontSize="10" fill="#7dd3fc">{edge.label.slice(0, 16)}</text></g>;
     })}
     {tasks.map((task, index) => {
       const p = positions[index], c = state?.candidates.find(c => c.id === task.proposal?.selectedId);
-      return <g className="graph-node" key={task.id} transform={`translate(${p.x} ${p.y})`} role="button" tabIndex={0} aria-label={`查看${task.module.title}候选`} onClick={() => onModule(task.id)} onKeyDown={e => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); onModule(task.id); } }}><rect width="172" height="58" rx="8" fill={task.proposal?.confirmed ? '#e9f4eb' : '#f7faf4'} stroke={task.proposal?.confirmed ? '#5b9b70' : '#c0d2b3'} /><text x="86" y="24" textAnchor="middle" fontSize="12" fill="#4e7051">{task.module.title.slice(0, 13)}</text><text x="86" y="43" textAnchor="middle" fontSize="9" fill="#96a48d">{c?.mpn ?? taskLabels[task.status]}</text></g>;
+      return <g className="graph-node" key={task.id} transform={`translate(${p.x} ${p.y})`} role="button" tabIndex={0} aria-label={`查看${task.module.title}候选`} onClick={() => onModule(task.id)} onKeyDown={e => { if (['Enter', ' '].includes(e.key)) { e.preventDefault(); onModule(task.id); } }}><rect width="172" height="58" rx="8" fill={task.proposal?.confirmed ? '#0d292a' : '#111c2e'} stroke={task.proposal?.confirmed ? '#10b981' : '#2c4468'} /><text x="86" y="24" textAnchor="middle" fontSize="12" fill="#e2ecf8">{task.module.title.slice(0, 13)}</text><text x="86" y="43" textAnchor="middle" fontSize="9" fill="#8aa2c0">{c?.mpn ?? taskLabels[task.status]}</text></g>;
     })}
   </svg> : <div className="graph-empty"><GitBranch size={28} /><p>模块研究计划生成后，显示实际的模块与接口草案。</p></div>}</div>;
 }

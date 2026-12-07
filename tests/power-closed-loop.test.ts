@@ -14,6 +14,7 @@ import { makeBranchFixture, makeClosedLoopFixture, requestFor, withOneCapacitorC
 
 const artifactsRoot = join(process.cwd(), '.harder-validation', 'closed-loop', 'test-artifacts');
 const ngspicePath = process.env.NGSPICE_PATH ?? join(process.cwd(), '.harder-validation', 'engine-environment', 'ngspice', 'ngspice-47_64', 'Spice64', 'bin', 'ngspice_con.exe');
+const matlabPath = process.env.MATLAB_PATH ?? 'D:/MATLAB/R2024b/bin/matlab.exe';
 
 function cloneTemplate<T>(value: T): T { return structuredClone(value); }
 
@@ -281,20 +282,87 @@ test('branch DAG couples child stage currents at the parent and keeps parallel c
   assert.ok(candidateR3.droopV < r3.droopV - 0.002, `branch droop: ${r3.droopV} -> ${candidateR3.droopV}`);
 });
 
-test('unsupported combinations and support matrix are explicit', async () => {
+test('support matrix, missing-path fail-closed semantics, and real MATLAB/Simulink analog & digital closed-loop', { timeout: 240_000 }, async (t) => {
   const fixture = makeClosedLoopFixture('analog');
   const digital = makeClosedLoopFixture('digital');
   const root = join(artifactsRoot, 'unsupported');
-  const ngDigital = await runClosedLoop(requestFor(digital, 'ngspice', root));
-  assert.equal(ngDigital.status, 'completed', ngDigital.error ?? ngDigital.unsupportedReason ?? 'digital run failed');
-  assert.equal(ngDigital.control?.exactDiscrete, false);
-  assert.ok(ngDigital.control?.controllerChannels.includes('e0'));
-  assert.ok(ngDigital.control?.controllerChannels.includes('x0'));
-  assert.ok(ngDigital.control?.controllerChannels.includes('d0'));
-  const matlabAnalog = await runClosedLoop(requestFor(fixture, 'matlab', root));
-  assert.equal(matlabAnalog.status, 'unsupported');
-  const matlabDigital = await runClosedLoop(requestFor(digital, 'matlab', root));
-  assert.equal(matlabDigital.status, 'unsupported');
+  const missingNgspice = await runClosedLoop({ ...requestFor(fixture, 'ngspice', root), enginePaths: {} });
+  assert.equal(missingNgspice.status, 'unsupported');
+  const missingMatlab = await runClosedLoop({ ...requestFor(fixture, 'matlab', root), enginePaths: {} });
+  assert.equal(missingMatlab.status, 'unsupported');
+  assert.equal(missingMatlab.artifacts.some(item => item.name === 'trace.csv'), false);
+
+  if (existsSync(ngspicePath)) {
+    const ngDigital = await runClosedLoop(requestFor(digital, 'ngspice', root));
+    assert.equal(ngDigital.status, 'completed', ngDigital.error ?? ngDigital.unsupportedReason ?? 'digital run failed');
+    assert.equal(ngDigital.control?.exactDiscrete, false);
+    assert.ok(ngDigital.control?.controllerChannels.includes('e0'));
+    assert.ok(ngDigital.control?.controllerChannels.includes('x0'));
+    assert.ok(ngDigital.control?.controllerChannels.includes('d0'));
+  }
+
   const supported = CLOSED_LOOP_CAPABILITIES.filter(item => item.status === 'supported' || item.status === 'supported_approximate');
-  assert.deepEqual(supported.map(item => `${item.engine}:${item.mode}`), ['ngspice:analog', 'ngspice:digital']);
+  assert.deepEqual(supported.map(item => `${item.engine}:${item.mode}`), ['ngspice:analog', 'ngspice:digital', 'matlab:analog', 'matlab:digital']);
+
+  if (!existsSync(matlabPath)) { t.skip(`MATLAB executable not found: ${matlabPath}`); return; }
+
+  const branchAnalog = makeBranchFixture('analog');
+  const matlabAnalog = await runClosedLoop(requestFor(branchAnalog, 'matlab', join(artifactsRoot, 'matlab-branch-analog')));
+  assert.equal(matlabAnalog.status, 'completed', matlabAnalog.error ?? matlabAnalog.unsupportedReason ?? 'MATLAB analog failed');
+  assert.ok(matlabAnalog.artifacts.some(item => item.name === 'harder_closed_loop_native.slx'));
+  assert.ok(matlabAnalog.artifacts.some(item => item.name === 'trace.csv'));
+  assert.ok(matlabAnalog.artifacts.some(item => item.name === 'control.csv'));
+  assert.equal(matlabAnalog.metrics?.coverage.startupCoverageComplete, true);
+  assert.equal(matlabAnalog.control?.exactDiscrete, false);
+
+  const rail5 = matlabAnalog.metrics!.rails.find(item => item.railId === 'rail:12:VOUT_5')!;
+  const rail18 = matlabAnalog.metrics!.rails.find(item => item.railId === 'rail:9:VOUT_1V8')!;
+  const sensorLoad = matlabAnalog.metrics!.loads.find(item => item.loadId === 'load:R3')!;
+  assert.ok(Math.abs(rail5.steadyMeanV - 5.000136) < 0.002, `MATLAB 5V=${rail5.steadyMeanV}`);
+  assert.ok(Math.abs(rail18.steadyMeanV - 1.794) < 0.002, `MATLAB 1V8=${rail18.steadyMeanV}`);
+  assert.ok(sensorLoad.droopV !== null && Math.abs(sensorLoad.droopV - 0.175) < 0.003, `MATLAB R3 droop=${sensorLoad.droopV}`);
+
+  if (existsSync(ngspicePath)) {
+    const ngAnalog = await runClosedLoop(requestFor(branchAnalog, 'ngspice', join(artifactsRoot, 'ngspice-branch-compare')));
+    assert.equal(ngAnalog.status, 'completed', ngAnalog.error ?? 'ngspice analog compare failed');
+    const ngRail5 = ngAnalog.metrics!.rails.find(item => item.railId === 'rail:12:VOUT_5')!;
+    const ngRail18 = ngAnalog.metrics!.rails.find(item => item.railId === 'rail:9:VOUT_1V8')!;
+    const ngSensorLoad = ngAnalog.metrics!.loads.find(item => item.loadId === 'load:R3')!;
+    assert.ok(Math.abs(rail5.steadyMeanV - ngRail5.steadyMeanV) < 0.001, `5V diff=${rail5.steadyMeanV - ngRail5.steadyMeanV}`);
+    assert.ok(Math.abs(rail18.steadyMeanV - ngRail18.steadyMeanV) < 0.001, `1V8 diff=${rail18.steadyMeanV - ngRail18.steadyMeanV}`);
+    assert.ok(Math.abs((sensorLoad.droopV ?? 0) - (ngSensorLoad.droopV ?? 0)) < 0.002, `R3 droop diff=${(sensorLoad.droopV ?? 0) - (ngSensorLoad.droopV ?? 0)}`);
+    assert.ok(Math.abs(matlabAnalog.metrics!.source.startupPeakCurrentA - ngAnalog.metrics!.source.startupPeakCurrentA) < 0.5, 'startup peak agrees closely');
+  }
+
+  const branchDigital = makeBranchFixture('digital');
+  const matlabDigital = await runClosedLoop(requestFor(branchDigital, 'matlab', join(artifactsRoot, 'matlab-branch-digital')));
+  assert.equal(matlabDigital.status, 'completed', matlabDigital.error ?? matlabDigital.unsupportedReason ?? 'MATLAB digital failed');
+  assert.equal(matlabDigital.control?.mode, 'digital');
+  assert.equal(matlabDigital.control?.exactDiscrete, true);
+  assert.equal(matlabDigital.control?.integrator, 'current_error_update_then_output');
+  assert.equal(matlabDigital.control?.antiWindup, 'clamp');
+  assert.equal(matlabDigital.control?.computationDelaySamples, 0);
+  assert.equal(matlabDigital.control?.outputHold, 'zoh');
+  assert.equal(matlabDigital.metrics?.coverage.startupCoverageComplete, true);
+  assert.ok(matlabDigital.tracePath);
+  const specDig = buildModel(requestFor(branchDigital, 'matlab', root));
+  const traceDig = await readTrace(matlabDigital.tracePath!, specDig.channelNames);
+  const buck = specDig.stages.find((s): s is Extract<typeof specDig.stages[number], { kind: 'buck' }> => s.kind === 'buck')!;
+  const ctrl = buck.controller;
+  const Ts = ctrl.digital!.sampleTimeS;
+  const eArr = traceDig.channels.e0;
+  const xArr = traceDig.channels.x0;
+  const dArr = traceDig.channels.d0;
+  // Verify exact discrete recurrence sample-by-sample on actual trace output (at step=2us matching Ts=2us)
+  let xPrev = ctrl.initialIntegrator;
+  let maxRecurrenceErr = 0;
+  for (let i = 0; i < traceDig.time.length; i++) {
+    const tNow = traceDig.time[i];
+    const en = tNow <= buck.startS ? 0 : buck.softStartS > 0 ? Math.min(1, (tNow - buck.startS) / buck.softStartS) : 1;
+    const xExpected = Math.min(ctrl.dutyMax, Math.max(ctrl.dutyMin, xPrev + ctrl.ki * Ts * en * eArr[i]));
+    const dExpected = Math.min(ctrl.dutyMax, Math.max(ctrl.dutyMin, ctrl.kp * eArr[i] + xExpected));
+    maxRecurrenceErr = Math.max(maxRecurrenceErr, Math.abs(xArr[i] - xExpected), Math.abs(dArr[i] - dExpected));
+    xPrev = xExpected;
+  }
+  assert.ok(maxRecurrenceErr < 1e-6, `MATLAB exact-discrete recurrence max error=${maxRecurrenceErr}`);
 });

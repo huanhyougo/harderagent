@@ -1,7 +1,12 @@
 import 'dotenv/config';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createApp } from './app.js';
 import { ModelProtocolSchema } from '@harderagent/contracts';
+
+const defaultPortableNgspice = resolve('.harder-validation/engine-environment/ngspice/ngspice-47_64/Spice64/bin/ngspice_con.exe');
+if (!process.env.NGSPICE_PATH && existsSync(defaultPortableNgspice)) process.env.NGSPICE_PATH = defaultPortableNgspice;
+if (!process.env.MATLAB_PATH && existsSync('D:/MATLAB/R2024b/bin/matlab.exe')) process.env.MATLAB_PATH = 'D:/MATLAB/R2024b/bin/matlab.exe';
 
 const port = Number(process.env.PORT ?? 3001);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer from 1 to 65535');

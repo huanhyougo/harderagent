@@ -13,6 +13,8 @@ import {
   EdaChangeSchema, type EdaChangeRecord, PowerWorkspaceSchema, type PowerWorkspace,
   ClosedLoopTemplateRecordSchema, type ClosedLoopTemplateRecord, ClosedLoopConfigSchema, type ClosedLoopConfig,
   PowerEdaWritebackBaselineSchema, type PowerEdaWritebackBaseline,
+  SchematicGenerationReportSchema, type SchematicGenerationReport,
+  PcbSnapshotSchema, type PcbSnapshot,
 } from '@harderagent/contracts';
 import { RequirementStore } from './requirements.js';
 
@@ -65,6 +67,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS research_history (batchId TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS catalog (projectId TEXT NOT NULL REFERENCES projects(id), candidateId TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(projectId,candidateId));
       CREATE TABLE IF NOT EXISTS schematic_snapshots (projectId TEXT PRIMARY KEY REFERENCES projects(id), value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS schematic_generations (projectId TEXT PRIMARY KEY REFERENCES projects(id), value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS pcb_snapshots (projectId TEXT PRIMARY KEY REFERENCES projects(id), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS power_designs (
         id TEXT PRIMARY KEY, projectId TEXT NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
@@ -564,5 +568,21 @@ export class Store {
   }
   saveSchematic(snapshot: SchematicSnapshot) {
     this.db.prepare('INSERT INTO schematic_snapshots VALUES (?, ?) ON CONFLICT(projectId) DO UPDATE SET value=excluded.value').run(snapshot.projectId, JSON.stringify(SchematicSnapshotSchema.parse(snapshot)));
+  }
+  schematicGeneration(projectId: string): SchematicGenerationReport | null {
+    const row = this.db.prepare('SELECT value FROM schematic_generations WHERE projectId=?').get(projectId);
+    return row ? SchematicGenerationReportSchema.parse(JSON.parse(String(row.value))) : null;
+  }
+  saveSchematicGeneration(projectId: string, report: SchematicGenerationReport) {
+    this.db.prepare('INSERT INTO schematic_generations VALUES (?, ?) ON CONFLICT(projectId) DO UPDATE SET value=excluded.value')
+      .run(projectId, JSON.stringify(SchematicGenerationReportSchema.parse(report)));
+  }
+  pcb(projectId: string): PcbSnapshot | null {
+    const row = this.db.prepare('SELECT value FROM pcb_snapshots WHERE projectId=?').get(projectId);
+    return row ? PcbSnapshotSchema.parse(JSON.parse(String(row.value))) : null;
+  }
+  savePcb(snapshot: PcbSnapshot) {
+    this.db.prepare('INSERT INTO pcb_snapshots VALUES (?, ?) ON CONFLICT(projectId) DO UPDATE SET value=excluded.value')
+      .run(snapshot.projectId, JSON.stringify(PcbSnapshotSchema.parse(snapshot)));
   }
 }

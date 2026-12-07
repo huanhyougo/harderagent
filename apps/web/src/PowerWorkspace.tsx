@@ -3,14 +3,14 @@ import { z } from 'zod';
 import {
   PowerWorkspaceSchema, PowerDesignSchema, AnalysisRunSchema, OptimizationRunSchema, MeasurementRecordSchema,
   EngineAvailabilitySchema, ApplyProposalResponseSchema, UndoChangeResponseSchema, PowerExportResponseSchema,
-  EdaContextSchema, ClosedLoopTemplateRecordSchema,
+  EdaContextSchema, ClosedLoopTemplateRecordSchema, LocalEdaDiscoverySchema,
   type PowerWorkspace as PowerWorkspaceData, type PowerDesign, type AnalysisRun, type OptimizationRun,
   type MeasurementRecord, type EngineAvailability, type MeasurementConditions, type ClosedLoopTemplateRecord,
-  type ClosedLoopConfig,
+  type ClosedLoopConfig, type LocalEdaDiscovery,
 } from '@harderagent/contracts';
 import {
-  Activity, AlertCircle, ArrowDownUp, ArrowUpRight, CheckCircle2, Cpu, Download, FileJson, Gauge, GitBranch,
-  LoaderCircle, Maximize2, Network, Play, Plus, RefreshCw, RotateCcw, Save, ShieldAlert, SlidersHorizontal, Square,
+  Activity, AlertCircle, ArrowDownUp, CheckCircle2, Cpu, Download, FileJson, FolderOpen, Gauge, GitBranch,
+  LoaderCircle, Maximize2, Network, Play, Plus, RefreshCw, RotateCcw, Save, Search, ShieldAlert, SlidersHorizontal, Square,
   Upload, X, Zap,
 } from 'lucide-react';
 import { api } from './api';
@@ -18,7 +18,10 @@ import { api } from './api';
 type Selection = { kind: 'stage' | 'rail' | 'cap' | 'load' | 'part' | 'unknown'; id: string } | null;
 const statLabel: Record<string, string> = { pass: '通过', fail: '失败', unknown: '未知', not_applicable: '不适用', unstable: '不稳定' };
 const proposalLabel: Record<string, string> = { applicable: '可应用', rejected: '已拒绝', unverified: '未验证' };
-const engineFields = (engines: EngineAvailability[]) => engines.length ? engines : [{ engine: 'ngspice', available: false, capability: 'unsupported_v1', version: null, reason: '尚未检查；点击“检查引擎”', checkedAt: new Date().toISOString(), products: [], fidelity: '未检查' } as EngineAvailability];
+const engineFields = (engines: EngineAvailability[]) => engines.length ? engines : [
+  { engine: 'ngspice', available: false, capability: 'unsupported_v1', version: null, reason: '待检查', checkedAt: new Date().toISOString(), products: [], fidelity: '未检查' } as EngineAvailability,
+  { engine: 'matlab', available: false, capability: 'unsupported_v1', version: null, reason: '待检查', checkedAt: new Date().toISOString(), products: [], fidelity: '未检查' } as EngineAvailability,
+];
 
 function baseConditions(design: PowerDesign | null, analysis: AnalysisRun | undefined): MeasurementConditions {
   return {
@@ -40,6 +43,8 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
   const [measurementConditions, setMeasurementConditions] = useState<MeasurementConditions>(baseConditions(null, undefined));
   const [csvText, setCsvText] = useState('');
   const [candidate, setCandidate] = useState({ mpn: '', capacitanceF: 0, esrOhm: 0, eslH: 0, ratedVoltageV: 0, tolerancePct: 0, tempDeratingPct: 0, biasDeratingPct: 0, conditions: '', evidence: '' });
+  const [candidateActionKind, setCandidateActionKind] = useState<'change_value' | 'add_parallel_capacitor'>('change_value');
+  const [parallelSpec, setParallelSpec] = useState({ libraryUuid: '', deviceUuid: '', symbolUuid: '', footprintUuid: '', name: '', manufacturer: '', supplierPart: '', supplierFootprint: 'C0603', refdes: '' });
   const [candidateCapId, setCandidateCapId] = useState('');
   const [requireStable, setRequireStable] = useState(false);
   const [runEngines, setRunEngines] = useState(false);
@@ -58,6 +63,9 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
   const [edaPageUuids, setEdaPageUuids] = useState('');
   const [edaExpectedHash, setEdaExpectedHash] = useState('');
   const [edaPreview, setEdaPreview] = useState<{ proposalId: string; previewId: string; status: string; actions: Array<{ actionId: string; kind: string; changes: Array<{ field: string; before: unknown; after: unknown }> }>; blockedReasons: string[] } | null>(null);
+  const [edaDiscovery, setEdaDiscovery] = useState<LocalEdaDiscovery | null>(null);
+  const [projectFilter, setProjectFilter] = useState('');
+  const [reimportOpen, setReimportOpen] = useState(false);
   const [template, setTemplate] = useState<'analog-power-ic' | 'mcu-digital-control'>('analog-power-ic');
   const [graphDirty, setGraphDirty] = useState(false);
   const [scenarioDirty, setScenarioDirty] = useState(false);
@@ -99,7 +107,20 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
       setMeasurementConditions(current => ({ ...current, designRevision: next.design?.revision ?? 0, inputVoltageV: next.design?.scenarios[0]?.environment.inputVoltageV ?? current.inputVoltageV, scenarioHash: next.analyses.find(item => item.designId === next.design?.id && item.status === 'completed')?.scenarioHash ?? null, testPoint: current.testPoint || `${next.design?.template ?? '电源'}输出测量点` }));
     } catch (error) { if (ticket === loadTicket.current) fail((error as Error).message); }
   }, [project.id, fail]);
-  useEffect(() => { setData(null); setDraft(null); setSelection(null); setNotice(''); markDirty(false, 'graph'); markDirty(false, 'scenarios'); load(true); }, [load]);
+  const refreshLocalProjects = useCallback(async (silent = false) => {
+    try {
+      const found = await api('/eda/local-projects', LocalEdaDiscoverySchema, 'GET');
+      setEdaDiscovery(found);
+      const liveWithProject = found.sessions.find(s => s.status === 'alive' && s.path);
+      if (liveWithProject) {
+        setEdaSessionId(curr => curr || liveWithProject.sessionId);
+        setEdaImportPath(curr => curr || (liveWithProject.path ?? ''));
+      }
+    } catch (error) {
+      if (!silent) fail((error as Error).message);
+    }
+  }, [fail]);
+  useEffect(() => { setData(null); setDraft(null); setSelection(null); setNotice(''); markDirty(false, 'graph'); markDirty(false, 'scenarios'); load(true); void refreshLocalProjects(true); }, [load, refreshLocalProjects]);
   async function refreshRun(runId: string) {
     try {
       const run = await api(`/projects/${project.id}/power/analyses/${runId}`, AnalysisRunSchema);
@@ -167,17 +188,34 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
       setDraft(design); markDirty(false, 'graph'); markDirty(false, 'scenarios'); setNotice('已导入显式连接 JSON；来源状态为文件导入，不是 EDA 实时验证。'); await load(true); await onRefresh();
     });
   }
-  async function importEda() {
+  async function importEda(overridePath?: string, overrideSessionId?: string) {
     if (dirtyRef.current) { fail('存在未保存编辑；读取新连接会丢弃草稿，已拒绝。请先保存或放弃编辑'); return; }
-    if (!edaImportPath.trim()) { fail('请填写当前嘉立创工程的本地 .eprj3 绝对路径；写桥需要它冻结宿主基线'); return; }
+    const targetPath = (overridePath ?? edaImportPath).trim();
+    const targetSession = (overrideSessionId ?? edaSessionId).trim();
+    if (!targetPath) { fail('请填写当前嘉立创工程的本地 .eprj3 绝对路径；写桥需要它冻结宿主基线'); return; }
     await withBusy('eda', async () => {
-      const context = await api('/eda/power-context', EdaContextSchema);
+      const query = targetSession ? `?sessionId=${encodeURIComponent(targetSession)}` : '';
+      const context = await api(`/eda/power-context${query}`, EdaContextSchema);
       if (!context.pages.length) throw new Error('当前嘉立创工程没有图页');
       const design = await api(`/projects/${project.id}/power/import-eda`, PowerDesignSchema, 'POST', {
         baseRevision: project.revision, template, sessionId: context.sessionId, hostProjectUuid: context.hostProjectUuid,
-        hostProjectPath: edaImportPath.trim(), pageUuids: context.pages.map(page => page.uuid),
+        hostProjectPath: targetPath, pageUuids: context.pages.map(page => page.uuid),
       });
-      setDraft(design); markDirty(false, 'graph'); markDirty(false, 'scenarios'); setNotice(`已读取 ${context.hostProjectName} 的 ${context.pages.length} 个图页并冻结写桥基线；宿主写入仍需独立 preview。`); await load(true); await onRefresh();
+      setDraft(design); markDirty(false, 'graph'); markDirty(false, 'scenarios'); setReimportOpen(false);
+      setNotice(`已读取 ${context.hostProjectName} 的 ${context.pages.length} 个图页并冻结写桥基线；宿主写入仍需独立 preview。`);
+      await load(true); await onRefresh();
+    });
+  }
+  async function importArchiveProject(archivePath: string) {
+    if (dirtyRef.current) { fail('存在未保存编辑；导入新工程会丢弃草稿，已拒绝。请先保存或放弃编辑'); return; }
+    if (!archivePath.trim()) { fail('请选择或填写本机 .eprj / .eprj2 工程路径'); return; }
+    await withBusy('archive', async () => {
+      const design = await api(`/projects/${project.id}/power/import-archive`, PowerDesignSchema, 'POST', {
+        baseRevision: project.revision, template, filePath: archivePath.trim(),
+      });
+      setDraft(design); markDirty(false, 'graph'); markDirty(false, 'scenarios'); setReimportOpen(false);
+      setNotice(`已直读本机工程 ${design.graph.source.originLabel}（${design.graph.parts.length} 器件 / ${design.graph.rails.length} 网络 / ${design.graph.decoupling.length} 去耦）。`);
+      await load(true); await onRefresh();
     });
   }
   async function saveGraph() {
@@ -249,13 +287,28 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
     if (!candidate.mpn.trim() || candidate.capacitanceF <= 0 || candidate.ratedVoltageV <= 0 || !candidate.conditions.trim()) {
       throw new Error('请填写候选实物 MPN、容量、耐压和制造条件；数值扫描不能直接应用');
     }
+    if (candidateActionKind === 'add_parallel_capacitor' && (!parallelSpec.libraryUuid.trim() || !parallelSpec.deviceUuid.trim() || !parallelSpec.name.trim() || !parallelSpec.supplierFootprint.trim())) {
+      throw new Error('新增并联电容必须填写真实库器件 libraryUuid、deviceUuid、器件名与 Supplier Footprint');
+    }
     const closedLoop = currentClosedLoopConfig();
     await withBusy('optimize', async () => {
       const run = await api(`/projects/${project.id}/power/optimizations`, OptimizationRunSchema, 'POST', {
         baseDesignRevision: draft.revision, baselineAnalysisId: latestAnalysis.id,
         constraints: {
           unlockedCapacitorIds: unlocked.map(item => item.id), candidateCapacitors: [{
-            id: `candidate-${crypto.randomUUID()}`, capacitorId: cap.id, ...candidate,
+            id: `candidate-${crypto.randomUUID()}`, capacitorId: cap.id, actionKind: candidateActionKind, ...candidate,
+            parallelDevice: candidateActionKind === 'add_parallel_capacitor' ? {
+              libraryUuid: parallelSpec.libraryUuid.trim(),
+              deviceUuid: parallelSpec.deviceUuid.trim(),
+              symbolUuid: parallelSpec.symbolUuid.trim() || null,
+              footprintUuid: parallelSpec.footprintUuid.trim() || null,
+              name: parallelSpec.name.trim(),
+              mpn: candidate.mpn.trim(),
+              manufacturer: parallelSpec.manufacturer.trim() || null,
+              supplierPart: parallelSpec.supplierPart.trim() || null,
+              supplierFootprint: parallelSpec.supplierFootprint.trim(),
+              refdes: parallelSpec.refdes.trim() || null,
+            } : null,
           }], candidateCapacitanceF: [], candidateVoltageRatingV: [], allowPinChangeSubstitution: false, maxRounds: 3, requireStableBeforeApply: requireStable,
         }, closedLoop, requestId: crypto.randomUUID(),
       });
@@ -362,6 +415,139 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
     const part = next.graph.parts.find(item => item.id === selection.id);
     if (part) { patch(part); setDraft(next); markDirty(); }
   }
+  function syncPartToTopology() {
+    if (!draft || busy || blockCrossCategory('graph') || selection?.kind !== 'part') return;
+    const next = structuredClone(draft);
+    const part = next.graph.parts.find(item => item.id === selection.id);
+    if (!part) return;
+    const groundNets = new Set(next.graph.rails.filter(r => r.kind === 'ground').map(r => r.net));
+    for (const p of part.pins) if (p.role === 'gnd' && p.net) groundNets.add(p.net);
+    for (const r of next.graph.rails) if (groundNets.has(r.net)) { r.kind = 'ground'; r.provenance = 'source_pin'; }
+
+    const stageId = `stage:${part.refdes}`;
+    const loadId = `load:${part.refdes}`;
+    const isStageKind = ['external_source', 'buck', 'ldo', 'load_switch'].includes(part.kind);
+    if (isStageKind) {
+      const sKind = part.kind === 'external_source' ? 'external_input' as const : part.kind as 'buck' | 'ldo' | 'load_switch';
+      const pinNet = (role: string) => part.pins.find(p => p.role === role)?.net ?? null;
+      const vinNet = pinNet('vin');
+      let outNet = sKind === 'external_input' ? (pinNet('vout') ?? pinNet('output')) : pinNet('vout');
+      let indPartId: string | null = null;
+      const swNet = pinNet('sw');
+      if (sKind === 'buck' && swNet) {
+        const cands = next.graph.parts.filter(c => c.kind === 'inductor' && c.pins.some(p => p.net === swNet));
+        if (cands.length === 1) {
+          indPartId = cands[0].id;
+          outNet = cands[0].pins.find(p => p.net && p.net !== swNet)?.net ?? null;
+        }
+      }
+      const inRail = vinNet ? next.graph.rails.find(r => r.net === vinNet) : undefined;
+      const outRail = outNet ? next.graph.rails.find(r => r.net === outNet) : undefined;
+      if (outRail) {
+        outRail.kind = sKind === 'external_input' ? 'source' : 'converted';
+        outRail.provenance = sKind === 'external_input' ? 'source_pin' : 'stage_output';
+        if (outRail.voltageTypicalV == null && part.model.voutTypicalV != null) outRail.voltageTypicalV = part.model.voutTypicalV;
+      }
+      const existingStage = next.graph.stages.find(s => s.id === stageId);
+      const pinRolesResolved = !part.pins.some(p => p.role === 'unknown' && p.net);
+      const unknownFields: string[] = [];
+      if (!inRail && sKind !== 'external_input') unknownFields.push('inputRailId');
+      if (!outRail) unknownFields.push('outputRailId');
+      if (!pinRolesResolved) unknownFields.push('pinRoles');
+      if (part.model.voutTypicalV == null) unknownFields.push('voutTypicalV');
+      if (part.model.ioutMaxA == null) unknownFields.push('ioutMaxA');
+      if (existingStage && !existingStage.locked) {
+        existingStage.kind = sKind;
+        existingStage.inputRailId = inRail?.id ?? null;
+        existingStage.outputRailId = outRail?.id ?? null;
+        existingStage.inductorPartId = indPartId;
+        existingStage.pinRolesResolved = pinRolesResolved;
+        existingStage.unknownFields = unknownFields;
+      } else if (!existingStage) {
+        next.graph.stages.push({
+          id: stageId, partId: part.id, refdes: part.refdes, kind: sKind,
+          inputRailId: inRail?.id ?? null, outputRailId: outRail?.id ?? null,
+          switchRailId: swNet ? next.graph.rails.find(r => r.net === swNet)?.id ?? null : null,
+          feedbackRailId: pinNet('fb') ? next.graph.rails.find(r => r.net === pinNet('fb'))?.id ?? null : null,
+          pinNets: { vin: vinNet, vout: pinNet('vout'), en: pinNet('en'), pgood: pinNet('pgood'), fb: pinNet('fb'), sw: swNet, gnd: pinNet('gnd') },
+          pinRolesResolved, model: structuredClone(part.model),
+          constraints: { voutMinV: null, voutMaxV: null, droopMaxV: null, rippleMaxV: null, overshootMaxV: null, recoveryMaxMs: null, maxInputCurrentA: null, maxInrushA: null, maxStartupMs: null, minPhaseMarginDeg: null, minGainMarginDb: null, maxJunctionC: null },
+          loopResponse: null, inductorPartId: indPartId, inputCapacitorPartIds: [], outputCapacitorPartIds: [],
+          powerGoodDelayMs: null, enableDelayMs: null, riseTimeMs: null, fallTimeMs: null, locked: false, unknownFields,
+        });
+      }
+    } else {
+      next.graph.stages = next.graph.stages.filter(s => s.id !== stageId || s.locked);
+    }
+
+    if (part.kind === 'load') {
+      const lPin = part.pins.find(p => p.role === 'input' || p.role === 'vin') ?? part.pins.find(p => p.role !== 'gnd' && p.net);
+      const lRail = lPin?.net ? next.graph.rails.find(r => r.net === lPin.net) : undefined;
+      if (lRail && lRail.kind === 'unknown') { lRail.kind = 'load'; lRail.provenance = 'load_pin'; }
+      if (lRail && !next.graph.loads.some(l => l.id === loadId)) {
+        next.graph.loads.push({ id: loadId, name: part.mpn || part.name || part.refdes, railId: lRail.id, partId: part.id, profileIds: [], currentA: null, powerW: null, unknownReason: '原理图不能推断实际工作负载电流或功率', locked: false });
+      }
+    } else {
+      next.graph.loads = next.graph.loads.filter(l => l.id !== loadId || l.locked);
+    }
+
+    // Recompute driven rail kinds & promote newly valid decoupling caps
+    for (const rail of next.graph.rails) {
+      if (rail.locked || rail.kind === 'ground') continue;
+      const outStages = next.graph.stages.filter(s => s.outputRailId === rail.id);
+      if (outStages.some(s => s.kind === 'external_input')) { rail.kind = 'source'; rail.provenance = 'source_pin'; }
+      else if (outStages.length > 0) { rail.kind = 'converted'; rail.provenance = 'stage_output'; }
+    }
+    for (const capPart of next.graph.parts.filter(p => p.kind === 'capacitor')) {
+      if (next.graph.decoupling.some(c => c.partId === capPart.id)) continue;
+      const nets = capPart.pins.map(p => p.net).filter((n): n is string => !!n);
+      const nonGnd = [...new Set(nets.filter(n => !groundNets.has(n)))];
+      const retNet = nets.find(n => groundNets.has(n));
+      const rail = nonGnd.length === 1 ? next.graph.rails.find(r => r.net === nonGnd[0]) : undefined;
+      const retRail = retNet ? next.graph.rails.find(r => r.net === retNet) : undefined;
+      if (rail && retRail && ['source', 'converted', 'load'].includes(rail.kind) && capPart.model.capacitanceF != null) {
+        next.graph.decoupling.push({
+          id: `cap:${capPart.refdes}`, partId: capPart.id, refdes: capPart.refdes, railId: rail.id, returnRailId: retRail.id,
+          nominalF: capPart.model.capacitanceF, quantity: 1, tolerancePct: capPart.model.tolerancePct, tempDeratingPct: capPart.model.tempDeratingPct,
+          biasDeratingPct: capPart.model.biasDeratingPct, esrOhm: capPart.model.esrOhm, eslH: capPart.model.eslH, ratedVoltageV: capPart.model.ratedVoltageV,
+          manufacturerConditions: capPart.model.conditions, unlocked: false, locked: true,
+        });
+      }
+    }
+    for (const st of next.graph.stages) {
+      st.outputCapacitorPartIds = st.outputRailId ? next.graph.decoupling.filter(c => c.railId === st.outputRailId).map(c => c.partId) : [];
+      st.inputCapacitorPartIds = st.inputRailId ? next.graph.decoupling.filter(c => c.railId === st.inputRailId).map(c => c.partId) : [];
+    }
+    const resolvedPartKind = part.kind !== 'unknown';
+    const resolvedPins = !part.pins.some(p => p.role === 'unknown' && p.net);
+    const hasSource = next.graph.rails.some(r => r.kind === 'source');
+    const validNodeIds = new Set<string>([
+      ...next.graph.parts.map(i => i.id),
+      ...next.graph.rails.map(i => i.id),
+      ...next.graph.stages.map(i => i.id),
+      ...next.graph.loads.map(i => i.id),
+      ...next.graph.decoupling.map(i => i.id),
+      ...next.graph.supplyPaths.map(i => i.id),
+    ]);
+    next.graph.unknowns = next.graph.unknowns.filter(u => {
+      if (!validNodeIds.has(u.nodeId)) return false;
+      if (u.nodeId === part.id && u.field === 'partKind' && resolvedPartKind) return false;
+      if (u.nodeId === part.id && u.field === 'pinRoles' && resolvedPins) return false;
+      if (u.field === 'externalSource' && hasSource) return false;
+      if (u.field === 'railRole') {
+        const r = next.graph.rails.find(item => item.id === u.nodeId);
+        if (r && r.kind !== 'unknown') return false;
+      }
+      if (u.field === 'multiSource') {
+        const drivers = next.graph.stages.filter(s => s.outputRailId === u.nodeId);
+        if (drivers.length <= 1) return false;
+      }
+      return true;
+    });
+    setDraft(next);
+    markDirty(true, 'graph');
+    setNotice(`已按 ${part.refdes}（${part.kind}）同步拓扑关系；请检查节点参数并点击“保存电源图副本”。`);
+  }
   function openUnknownNode(nodeId: string) {
     if (!draft) return;
     if (draft.graph.parts.some(item => item.id === nodeId)) setSelection({ kind: 'part', id: nodeId });
@@ -433,11 +619,21 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
       ? <div className="power-feedback error" role="alert"><AlertCircle size={15} /><span>{localError}</span><button type="button" className="power-feedback-dismiss" aria-label="关闭错误提示" onClick={() => setLocalError('')}><X size={13} /></button></div>
       : <div className="power-notice" role="status"><CheckCircle2 size={15} />{notice}</div>)}
     {!design ? <section className="power-empty">
-      <div className="power-empty-mark"><Network size={32} /></div><h3>先导入真实电源连接</h3><p>从嘉立创只读读取会保留宿主对象 ID、位号、引脚网络和源哈希；也可以导入明确标注的连接 JSON。未知类型不会被网络名猜测替代。</p>
+      <div className="power-empty-mark"><Network size={32} /></div><h3>先导入真实电源连接</h3><p>从嘉立创只读读取会保留宿主对象 ID、位号、引脚网络和源哈希；支持一键直读本机专业版 `.eprj2` / `.eprj` 工程或绑定 `.eprj3` 实时会话。未知类型不会被网络名猜测替代。</p>
       <div className="power-import-grid">
-        <div><label className="field">模板<select value={template} onChange={e => setTemplate(e.target.value as typeof template)}><option value="analog-power-ic">模拟电源 IC 模板</option><option value="mcu-digital-control">MCU 数字控制模板</option></select></label><label className="field">当前工程绝对路径<input value={edaImportPath} onChange={e => setEdaImportPath(e.target.value)} placeholder="C:/.../project.eprj3" /></label><div className="power-action-row"><button className="button primary small" disabled={!!busy} onClick={importEda}><Zap size={14} />读取嘉立创全部图页</button><button className="button subtle small" disabled={!!busy} onClick={() => fileRef.current?.click()}><Upload size={14} />选择 JSON</button></div><input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onJsonFile} /><p className="quiet-label">JSON 导入不会获得嘉立创实时验证状态。</p></div>
+        <div>
+          <label className="field">模板<select value={template} onChange={e => setTemplate(e.target.value as typeof template)}><option value="analog-power-ic">模拟电源 IC 模板</option><option value="mcu-digital-control">MCU 数字控制模板</option></select></label>
+          <label className="field">当前工程绝对路径<input value={edaImportPath} onChange={e => setEdaImportPath(e.target.value)} placeholder="C:/.../project.eprj3 或 .eprj2" /></label>
+          <div className="power-action-row">
+            <button className="button primary small" disabled={!!busy} onClick={() => /\.eprj2?$/i.test(edaImportPath.trim()) ? importArchiveProject(edaImportPath) : importEda()}><Zap size={14} />{/\.eprj2?$/i.test(edaImportPath.trim()) ? '直读该本机工程' : '读取嘉立创全部图页'}</button>
+            <button className="button subtle small" disabled={!!busy} onClick={() => fileRef.current?.click()}><Upload size={14} />选择 JSON</button>
+          </div>
+          <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={onJsonFile} />
+          <p className="quiet-label">JSON 与 `.eprj2` 归档直读不会冒充嘉立创实时会话写桥状态；宿主回写需 `.eprj3` 活动会话。</p>
+        </div>
         <div><label className="field">显式连接 JSON<textarea rows={7} value={jsonText} onChange={e => setJsonText(e.target.value)} placeholder="粘贴 harderagent-eda-connectivity-v1；source 必须是 json_import" /></label><button className="button small" disabled={!!busy || !jsonText.trim()} onClick={importJson}><FileJson size={14} />导入显式连接</button></div>
       </div>
+      <LocalEdaExplorer discovery={edaDiscovery} filter={projectFilter} onFilter={setProjectFilter} busy={!!busy} onRefresh={() => refreshLocalProjects(false)} onImportArchive={importArchiveProject} onSelectLive={(sessionId, path) => { setEdaSessionId(sessionId); if (path) { setEdaImportPath(path); void importEda(path, sessionId); } }} onFillEprj3={path => setEdaImportPath(path)} />
     </section> : <>
       <section className="power-summary-bar">
         <span className={`power-verdict ${selectedAnalysis?.result?.status ?? 'unknown'}`}>{selectedAnalysis?.result ? statLabel[selectedAnalysis.result.status] : '未分析'}</span>
@@ -448,20 +644,22 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
         {dirty && <span className="power-warning"><Save size={13} />未保存编辑</span>}
         {data?.designStale && <span className="power-warning"><AlertCircle size={13} />需求修订已变化，设计需重导</span>}
         <span className="power-summary-spacer" />
+        <button className="button subtle small" disabled={!!busy} onClick={() => { setReimportOpen(v => !v); if (!reimportOpen) void refreshLocalProjects(true); }}><FolderOpen size={13} />{reimportOpen ? '收起工程选择' : '切换本机工程'}</button>
         <button className="button small" disabled={!!busy} onClick={() => setJsonText(JSON.stringify(design.graph, null, 2))}>查看原始电源图 JSON</button>
       </section>
+      {reimportOpen && <div className="power-reimport-drawer"><LocalEdaExplorer discovery={edaDiscovery} filter={projectFilter} onFilter={setProjectFilter} busy={!!busy} onRefresh={() => refreshLocalProjects(false)} onImportArchive={importArchiveProject} onSelectLive={(sessionId, path) => { setEdaSessionId(sessionId); if (path) { setEdaImportPath(path); void importEda(path, sessionId); } }} onFillEprj3={path => { setEdaImportPath(path); void importEda(path); }} /></div>}
       <section className="power-grid">
         <div className="power-graph-card">
           <div className="power-card-heading"><div><h3>整板电源图</h3><small>点击轨、级、负载或未知项查看详情</small></div><span className="quiet-label">交互图，非 PCB 布局</span></div>
           <PowerGraphSvg design={design} selection={selection} onSelect={setSelection} />
           <div className="power-stage-list" aria-label="变换级列表">{design.graph.stages.map(stage => <button key={stage.id} className={selection?.kind === 'stage' && selection.id === stage.id ? 'active' : ''} onClick={() => setSelection({ kind: 'stage', id: stage.id })}><GitBranch size={12} /><span>{stage.refdes}</span><small>{stage.kind}</small></button>)}</div>
           <div className="power-legend"><span><i className="legend source" />输入</span><span><i className="legend converted" />变换</span><span><i className="legend load" />负载</span><span><i className="legend unknown" />未知</span></div>
-          <div className="power-unknown-strip"><div><ShieldAlert size={15} /><strong>未知项 {design.graph.unknowns.length}</strong></div>{design.graph.unknowns.slice(0, 8).map(unknown => <button key={unknown.id} className="power-unknown-chip" onClick={() => setSelection({ kind: 'unknown', id: unknown.id })}>{unknown.field} · {unknown.reason}</button>)}</div>
+          <div className="power-unknown-strip"><div><ShieldAlert size={15} /><strong>未知项 {design.graph.unknowns.length}</strong></div>{[...design.graph.unknowns].sort((a, b) => Number(b.blocking) - Number(a.blocking)).slice(0, 8).map(unknown => <button key={unknown.id} className="power-unknown-chip" onClick={() => setSelection({ kind: 'unknown', id: unknown.id })}>{unknown.field} · {unknown.reason}</button>)}</div>
           {design.graph.parts.some(part => part.kind === 'unknown') && <div className="power-unknown-strip"><div><Cpu size={15} /><strong>未识别器件</strong></div>{design.graph.parts.filter(part => part.kind === 'unknown').slice(0, 8).map(part => <button key={part.id} className="power-unknown-chip" onClick={() => setSelection({ kind: 'part', id: part.id })}>{part.refdes} · {part.mpn ?? part.name}</button>)}</div>}
         </div>
         <aside className="power-detail-card">
           <div className="power-card-heading"><div><h3>选中节点</h3><small>编辑支持字段；保存创建新的设计副本</small></div></div>
-          {!selected ? <div className="power-detail-empty"><SlidersHorizontal size={24} /><p>点击图中的元素。锁定字段必须先单独解锁，不能在同一请求中解锁并改值。</p></div> : <SelectedDetail selected={selected} onStage={updateStage} onRail={updateRail} onCap={updateCap} onLoad={updateLoad} onPart={updatePart} onOpenNode={openUnknownNode} />}
+          {!selected ? <div className="power-detail-empty"><SlidersHorizontal size={24} /><p>点击图中的元素。锁定字段必须先单独解锁，不能在同一请求中解锁并改值。</p></div> : <SelectedDetail selected={selected} onStage={updateStage} onRail={updateRail} onCap={updateCap} onLoad={updateLoad} onPart={updatePart} onSyncPart={syncPartToTopology} onOpenNode={openUnknownNode} />}
           {!selected && !graphDirty && <p className="power-save-hint">先在图中选择节点并编辑字段，才会出现保存操作；保存会创建新的设计副本。</p>}
           {(selected || graphDirty) && <button className="button primary full small" disabled={!!busy || !design} onClick={saveGraph}><Save size={14} />{graphDirty || selected ? '保存电源图副本' : ''}</button>}
         </aside>
@@ -508,7 +706,7 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
             {activeCapability && <small className="closed-loop-reason">{activeCapability.reason}</small>}
             {latestClosedLoopAnalysis && <small>最近一次该组合运行状态：{latestClosedLoopAnalysis.closedLoop?.status ?? '未提供'}（历史记录，不代表本次结果）。</small>}
           </div>}
-          <div className="engine-row">{engineFields(engineReport).map(engine => <div className={`engine-chip ${engine.available ? 'ok' : 'missing'}`} key={engine.engine}><strong>{engine.engine}</strong><span>{engine.available ? '可执行 · 实验性' : '不可用'}</span><small>{engine.capability}</small></div>)}<button className="button subtle small" disabled={!!busy} onClick={checkEngines}><Activity size={13} />检查引擎</button></div>
+          <div className="engine-row">{engineFields(engineReport).map(engine => { const unchecked = !engineReport.length; return <div className={`engine-chip ${engine.available ? 'ok' : unchecked ? 'neutral' : 'missing'}`} key={engine.engine}><strong>{engine.engine}</strong><span>{engine.available ? '可执行 · 实验性' : unchecked ? '待检查' : '不可用'}</span><small>{unchecked ? '按需点击检查' : engine.capability}</small></div>; })}<button className="button subtle small" disabled={!!busy} onClick={checkEngines}><Activity size={13} />检查引擎</button></div>
           {running && <div className="power-running"><LoaderCircle className="spin" size={16} />分析进行中；SSE/轮询会更新状态，取消不会把未完成标成完成。</div>}
           {selectedAnalysis?.result ? <div className="analysis-result">
             <div className={`power-verdict large ${selectedAnalysis.result.status}`}>{statLabel[selectedAnalysis.result.status]}<small>{selectedAnalysis.result.verified ? '已验证' : '解析估计 · 未验证'}</small></div>
@@ -516,6 +714,7 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
               <div><strong>闭环证据 · {selectedAnalysis.closedLoop.engine}/{selectedAnalysis.closedLoop.mode}</strong><span className={`status-pill ${selectedAnalysis.closedLoop.status === 'completed' ? 'pass' : selectedAnalysis.closedLoop.status === 'unsupported' || selectedAnalysis.closedLoop.status === 'failed' ? 'fail' : 'unknown'}`}>{selectedAnalysis.closedLoop.status}</span></div>
               <p>{selectedAnalysis.closedLoop.unsupportedReason ?? selectedAnalysis.closedLoop.error ?? selectedAnalysis.closedLoop.fidelity}</p>
               <small>scope {selectedAnalysis.closedLoop.scope ?? '—'} · v{selectedAnalysis.closedLoop.version ?? '—'} · {selectedAnalysis.closedLoop.durationMs ?? '—'} ms · hash {Object.entries(selectedAnalysis.closedLoop.inputHashes).slice(0, 2).map(([key, value]) => `${key}:${String(value).slice(0, 8)}`).join(' ')}</small>
+              {selectedAnalysis.closedLoop.metrics && <ClosedLoopTelemetry metrics={selectedAnalysis.closedLoop.metrics as Record<string, any>} graphRails={design.graph.rails} />}
               {selectedAnalysis.closedLoop.metrics && <details><summary>solver 指标 / 控制与拓扑</summary><pre>{JSON.stringify(selectedAnalysis.closedLoop.metrics, null, 2)}</pre><pre>{JSON.stringify(selectedAnalysis.closedLoop.raw?.control ?? selectedAnalysis.closedLoop.raw?.topology ?? {}, null, 2)}</pre></details>}
               <div className="power-action-row">{selectedAnalysis.closedLoop.artifacts.map(artifact => <a key={artifact.path} className="button subtle small" href={`/api/projects/${project.id}/power/closed-loop-artifact?analysisId=${selectedAnalysis.id}&path=${encodeURIComponent(artifact.path)}`} download>{artifact.name}</a>)}</div>
             </div>}
@@ -533,7 +732,8 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
           {activeOptimization && <div className="optimization-status"><strong>{activeOptimization.status}</strong><span>{activeOptimization.progress ? `${activeOptimization.progress.phase} ${activeOptimization.progress.completed}/${activeOptimization.progress.total}` : ''}</span><small>{activeOptimization.error ?? activeOptimization.progress?.message ?? activeOptimization.termination.detail}</small>{activeOptimization.closedLoopBaseline && <em>baseline {activeOptimization.closedLoopBaseline.engine}/{activeOptimization.closedLoopBaseline.mode} · {activeOptimization.closedLoopBaseline.status} · {activeOptimization.closedLoopBaseline.durationMs ?? '—'} ms</em>}</div>}
           <label className="power-check"><input type="checkbox" checked={allowHostWrite} onChange={e => { setAllowHostWrite(e.target.checked); if (e.target.checked && draft) { setEdaSessionId(data?.writebackBaseline?.sessionId ?? ''); setEdaProjectPath(data?.writebackBaseline?.hostProjectPath ?? ''); setEdaPageUuids(data?.writebackBaseline?.pageUuids.join(',') ?? draft.graph.source.host.pages.map(page => page.uuid).join(',')); setEdaExpectedHash(data?.writebackBaseline?.writebackHash ?? ''); } }} />应用时允许宿主嘉立创写入（需安全桥与显式 session/path/page；会保存、重开、回读验证，不会只写副本却报成功）</label>
           {allowHostWrite && <div className="power-inline-fields"><label>EDA session<input value={edaSessionId} onChange={e => setEdaSessionId(e.target.value)} placeholder="alive CLI session UUID" /></label><label>工程路径<input value={edaProjectPath} onChange={e => setEdaProjectPath(e.target.value)} placeholder="绝对 .eprj3 路径" /></label><label>图页 UUID<input value={edaPageUuids} onChange={e => setEdaPageUuids(e.target.value)} /></label><label>设计源哈希<input value={edaExpectedHash} onChange={e => setEdaExpectedHash(e.target.value)} /></label></div>}
-          <div className="power-inline-fields"><label>目标电容<select value={candidateCapId} onChange={e => setCandidateCapId(e.target.value)}><option value="">第一个显式解锁电容</option>{draft?.graph.decoupling.filter(cap => cap.unlocked && !cap.locked).map(cap => <option key={cap.id} value={cap.id}>{cap.refdes}</option>)}</select></label><label>候选 MPN<input value={candidate.mpn} onChange={e => setCandidate({ ...candidate, mpn: e.target.value })} placeholder="必填，来自用户/数据表" /></label><label>容量 F<input type="number" step="any" value={candidate.capacitanceF || ''} onChange={e => setCandidate({ ...candidate, capacitanceF: Number(e.target.value), evidence: '用户填写的候选物料参数；需按实际数据表/测量复核' })} /></label><label>ESR Ω<input type="number" step="any" value={candidate.esrOhm || ''} onChange={e => setCandidate({ ...candidate, esrOhm: Number(e.target.value) })} /></label><label>ESL H<input type="number" step="any" value={candidate.eslH || ''} onChange={e => setCandidate({ ...candidate, eslH: Number(e.target.value) })} /></label><label>耐压 V<input type="number" step="any" value={candidate.ratedVoltageV || ''} onChange={e => setCandidate({ ...candidate, ratedVoltageV: Number(e.target.value) })} /></label><label>容差 %<input type="number" step="any" value={candidate.tolerancePct || ''} onChange={e => setCandidate({ ...candidate, tolerancePct: Number(e.target.value) })} /></label><label>温度降额 %<input type="number" step="any" value={candidate.tempDeratingPct || ''} onChange={e => setCandidate({ ...candidate, tempDeratingPct: Number(e.target.value) })} /></label><label>偏压降额 %<input type="number" step="any" value={candidate.biasDeratingPct || ''} onChange={e => setCandidate({ ...candidate, biasDeratingPct: Number(e.target.value) })} /></label></div>
+          <div className="power-inline-fields"><label>目标电容<select value={candidateCapId} onChange={e => setCandidateCapId(e.target.value)}><option value="">第一个显式解锁电容</option>{draft?.graph.decoupling.filter(cap => cap.unlocked && !cap.locked).map(cap => <option key={cap.id} value={cap.id}>{cap.refdes}</option>)}</select></label><label>候选动作<select value={candidateActionKind} onChange={e => setCandidateActionKind(e.target.value as 'change_value' | 'add_parallel_capacitor')}><option value="change_value">改值/换参</option><option value="add_parallel_capacitor">新增并联库电容</option></select></label><label>候选 MPN<input value={candidate.mpn} onChange={e => setCandidate({ ...candidate, mpn: e.target.value })} placeholder="必填，来自用户/数据表" /></label><label>容量 F<input type="number" step="any" value={candidate.capacitanceF || ''} onChange={e => setCandidate({ ...candidate, capacitanceF: Number(e.target.value), evidence: '用户填写的候选物料参数；需按实际数据表/测量复核' })} /></label><label>ESR Ω<input type="number" step="any" value={candidate.esrOhm || ''} onChange={e => setCandidate({ ...candidate, esrOhm: Number(e.target.value) })} /></label><label>ESL H<input type="number" step="any" value={candidate.eslH || ''} onChange={e => setCandidate({ ...candidate, eslH: Number(e.target.value) })} /></label><label>耐压 V<input type="number" step="any" value={candidate.ratedVoltageV || ''} onChange={e => setCandidate({ ...candidate, ratedVoltageV: Number(e.target.value) })} /></label><label>容差 %<input type="number" step="any" value={candidate.tolerancePct || ''} onChange={e => setCandidate({ ...candidate, tolerancePct: Number(e.target.value) })} /></label><label>温度降额 %<input type="number" step="any" value={candidate.tempDeratingPct || ''} onChange={e => setCandidate({ ...candidate, tempDeratingPct: Number(e.target.value) })} /></label><label>偏压降额 %<input type="number" step="any" value={candidate.biasDeratingPct || ''} onChange={e => setCandidate({ ...candidate, biasDeratingPct: Number(e.target.value) })} /></label></div>
+          {candidateActionKind === 'add_parallel_capacitor' && <div className="power-inline-fields"><label>库 UUID<input value={parallelSpec.libraryUuid} onChange={e => setParallelSpec({ ...parallelSpec, libraryUuid: e.target.value })} placeholder="LCEDA libraryUuid" /></label><label>器件 UUID<input value={parallelSpec.deviceUuid} onChange={e => setParallelSpec({ ...parallelSpec, deviceUuid: e.target.value })} placeholder="LCEDA deviceUuid" /></label><label>器件名称<input value={parallelSpec.name} onChange={e => setParallelSpec({ ...parallelSpec, name: e.target.value })} placeholder="如 22UF/25V/0603" /></label><label>封装标识<input value={parallelSpec.supplierFootprint} onChange={e => setParallelSpec({ ...parallelSpec, supplierFootprint: e.target.value })} placeholder="如 C0603" /></label><label>新位号<input value={parallelSpec.refdes} onChange={e => setParallelSpec({ ...parallelSpec, refdes: e.target.value })} placeholder="留空自动分配" /></label><label>立创编号<input value={parallelSpec.supplierPart} onChange={e => setParallelSpec({ ...parallelSpec, supplierPart: e.target.value })} placeholder="可选 Cxxxxx" /></label></div>}
           <label className="field">候选制造条件<input value={candidate.conditions} onChange={e => setCandidate({ ...candidate, conditions: e.target.value })} placeholder="例如数据表测试温度/偏压/容差条件" /></label>
           <label className="power-check"><input type="checkbox" checked={requireStable} onChange={e => setRequireStable(e.target.checked)} />要求环路稳定性证据后才允许应用（没有适用频响时候选标为未验证）</label>
           <p className="quiet-label">默认候选为空，不预填真实型号或数值。应用前必须提供完整 MPN/容量/ESR/ESL/耐压/降额条件；纯数值扫描不能应用。</p>
@@ -553,18 +753,19 @@ export function PowerWorkspace({ project, onError, onRefresh, onExpand }: { proj
   </div>;
 }
 
-function SelectedDetail({ selected, onStage, onRail, onCap, onLoad, onPart, onOpenNode }: {
+function SelectedDetail({ selected, onStage, onRail, onCap, onLoad, onPart, onSyncPart, onOpenNode }: {
   selected: { kind: string; item: any };
   onStage: (patch: (stage: PowerDesign['graph']['stages'][number]) => void) => void;
   onRail: (patch: (rail: PowerDesign['graph']['rails'][number]) => void) => void;
   onCap: (patch: (cap: PowerDesign['graph']['decoupling'][number]) => void) => void;
   onLoad: (patch: (load: PowerDesign['graph']['loads'][number]) => void) => void;
   onPart: (patch: (part: PowerDesign['graph']['parts'][number]) => void) => void;
+  onSyncPart: () => void;
   onOpenNode: (id: string) => void;
 }) {
   const item = selected.item;
   if (!item) return <div className="power-detail-empty"><AlertCircle size={22} /><p>节点不存在，可能已被编辑。</p></div>;
-  if (selected.kind === 'part') return <div className="power-form"><h4>{item.refdes} · 器件类型与引脚角色</h4><div className="power-inline-fields"><label>类型<select value={item.kind} onChange={e => { const kind = e.target.value; onPart(part => { part.kind = kind as typeof part.kind; part.kindSource = kind === 'unknown' ? 'unresolved' : 'user_edit'; }); }}><option value="unknown">未知（未解决）</option>{(['external_source', 'buck', 'ldo', 'load_switch', 'inductor', 'capacitor', 'resistor', 'load', 'connector', 'test_point', 'other'] as const).map(kind => <option key={kind} value={kind}>{kind}</option>)}</select></label><label>MPN<input value={item.mpn ?? ''} onChange={e => onPart(part => { part.mpn = e.target.value || null; })} /></label></div>{item.pins.map((pin: PowerDesign['graph']['parts'][number]['pins'][number], index: number) => <div className="power-inline-fields" key={pin.number}><label>引脚 {pin.number} / {pin.name}<input value={pin.net ?? ''} readOnly /></label><label>角色<select value={pin.role} onChange={e => { const role = e.target.value; onPart(part => { part.pins[index].role = role as typeof pin.role; part.pins[index].roleSource = 'user_edit'; part.pins[index].evidence = '用户确认的器件类型与引脚角色'; }); }}><option value="unknown">未知</option>{['vin', 'vout', 'en', 'pgood', 'fb', 'sw', 'gnd', 'input', 'output', 'passive'].map(role => <option key={role} value={role}>{role}</option>)}</select></label></div>)}<p className="quiet-label">只改角色解析，不改真实网络。类型/引脚确认后仍需保存并重新分析；删掉未知行不会让缺失模型自动变已知。</p></div>;
+  if (selected.kind === 'part') return <div className="power-form"><h4>{item.refdes} · 器件类型与引脚角色</h4><div className="power-inline-fields"><label>类型<select value={item.kind} onChange={e => { const kind = e.target.value; onPart(part => { part.kind = kind as typeof part.kind; part.kindSource = kind === 'unknown' ? 'unresolved' : 'user_edit'; }); }}><option value="unknown">未知（未解决）</option>{(['external_source', 'buck', 'ldo', 'load_switch', 'inductor', 'capacitor', 'resistor', 'load', 'connector', 'test_point', 'other'] as const).map(kind => <option key={kind} value={kind}>{kind}</option>)}</select></label><label>MPN<input value={item.mpn ?? ''} onChange={e => onPart(part => { part.mpn = e.target.value || null; })} /></label></div>{item.pins.map((pin: PowerDesign['graph']['parts'][number]['pins'][number], index: number) => <div className="power-inline-fields" key={pin.number}><label>引脚 {pin.number} / {pin.name}<input value={pin.net ?? ''} readOnly /></label><label>角色<select value={pin.role} onChange={e => { const role = e.target.value; onPart(part => { part.pins[index].role = role as typeof pin.role; part.pins[index].roleSource = 'user_edit'; part.pins[index].evidence = '用户确认的器件类型与引脚角色'; }); }}><option value="unknown">未知</option>{['vin', 'vout', 'en', 'pgood', 'fb', 'sw', 'gnd', 'input', 'output', 'passive'].map(role => <option key={role} value={role}>{role}</option>)}</select></label></div>)}<button type="button" className="button subtle small" onClick={onSyncPart}><GitBranch size={13} />同步该器件到电源拓扑</button><p className="quiet-label">只改角色解析，不改真实网络。确认类型与引脚后可同步拓扑节点，再保存设计副本并重新分析。</p></div>;
   if (selected.kind === 'stage') return <div className="power-form"><h4>{item.refdes} · {item.kind}</h4><div className="power-inline-fields"><label>Vout V<input type="number" step="any" value={item.model.voutTypicalV ?? ''} onChange={e => onStage(stage => { stage.model.voutTypicalV = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>Iout max A<input type="number" step="any" value={item.model.ioutMaxA ?? ''} onChange={e => onStage(stage => { stage.model.ioutMaxA = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>效率<input type="number" step="any" value={item.model.efficiency ?? ''} onChange={e => onStage(stage => { stage.model.efficiency = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>静态电流 A<input type="number" step="any" value={item.model.quiescentCurrentA ?? ''} onChange={e => onStage(stage => { stage.model.quiescentCurrentA = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>空闲损耗 W<input type="number" step="any" value={item.model.idleLossW ?? ''} onChange={e => onStage(stage => { stage.model.idleLossW = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>响应 s<input type="number" step="any" value={item.model.controllerResponseTimeS ?? ''} onChange={e => onStage(stage => { stage.model.controllerResponseTimeS = e.target.value === '' ? null : Number(e.target.value); stage.model.controllerResponseSource = e.target.value === '' ? 'unknown' : 'user'; })} /></label></div><div className="power-inline-fields"><label>droop 限值 V<input type="number" step="any" value={item.constraints.droopMaxV ?? ''} onChange={e => onStage(stage => { stage.constraints.droopMaxV = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>max inrush A<input type="number" step="any" value={item.constraints.maxInrushA ?? ''} onChange={e => onStage(stage => { stage.constraints.maxInrushA = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>PM 限值 °<input type="number" step="any" value={item.constraints.minPhaseMarginDeg ?? ''} onChange={e => onStage(stage => { stage.constraints.minPhaseMarginDeg = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>GM 限值 dB<input type="number" step="any" value={item.constraints.minGainMarginDb ?? ''} onChange={e => onStage(stage => { stage.constraints.minGainMarginDb = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>Tj 限值 °C<input type="number" step="any" value={item.constraints.maxJunctionC ?? ''} onChange={e => onStage(stage => { stage.constraints.maxJunctionC = e.target.value === '' ? null : Number(e.target.value); })} /></label></div><label className="field">未知字段<input value={item.unknownFields.join(', ')} readOnly /></label><p className="quiet-label">环路频响只能通过导入的适用数据进入；不支持在界面里由负载阶跃推一个数字。</p><button className="button subtle small" onClick={() => onStage(stage => { stage.locked = !stage.locked; })}>{item.locked ? '解除阶段锁定' : '锁定阶段目标与拓扑'}</button></div>;
   if (selected.kind === 'rail') return <div className="power-form"><h4>{item.name} · {item.kind}</h4><div className="power-inline-fields"><label>典型 V<input type="number" step="any" value={item.voltageTypicalV ?? ''} onChange={e => onRail(rail => { rail.voltageTypicalV = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>最小 V<input type="number" step="any" value={item.voltageMinV ?? ''} onChange={e => onRail(rail => { rail.voltageMinV = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>最大 V<input type="number" step="any" value={item.voltageMaxV ?? ''} onChange={e => onRail(rail => { rail.voltageMaxV = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>限流 A<input type="number" step="any" value={item.currentMaxA ?? ''} onChange={e => onRail(rail => { rail.currentMaxA = e.target.value === '' ? null : Number(e.target.value); })} /></label></div><p className="quiet-label">网络 {item.net}；来源 {item.provenance}</p><button className="button subtle small" onClick={() => onRail(rail => { rail.locked = !rail.locked; })}>{item.locked ? '解除轨锁定' : '锁定标称电压'}</button></div>;
   if (selected.kind === 'cap') return <div className="power-form"><h4>{item.refdes} · 去耦</h4><div className="power-inline-fields"><label>容量 F<input type="number" step="any" value={item.nominalF} onChange={e => onCap(cap => { cap.nominalF = Number(e.target.value); })} /></label><label>ESR Ω<input type="number" step="any" value={item.esrOhm ?? ''} onChange={e => onCap(cap => { cap.esrOhm = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>ESL H<input type="number" step="any" value={item.eslH ?? ''} onChange={e => onCap(cap => { cap.eslH = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>容差 %<input type="number" step="any" value={item.tolerancePct ?? ''} onChange={e => onCap(cap => { cap.tolerancePct = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>温度降额 %<input type="number" step="any" value={item.tempDeratingPct ?? ''} onChange={e => onCap(cap => { cap.tempDeratingPct = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>偏压降额 %<input type="number" step="any" value={item.biasDeratingPct ?? ''} onChange={e => onCap(cap => { cap.biasDeratingPct = e.target.value === '' ? null : Number(e.target.value); })} /></label><label>耐压 V<input type="number" step="any" value={item.ratedVoltageV ?? ''} onChange={e => onCap(cap => { cap.ratedVoltageV = e.target.value === '' ? null : Number(e.target.value); })} /></label></div><div className="power-action-row"><button className="button subtle small" onClick={() => onCap(cap => { cap.locked = !cap.locked; if (cap.locked) cap.unlocked = false; })}>{item.locked ? '解除锁定' : '锁定物料参数'}</button><button className="button subtle small" onClick={() => onCap(cap => { cap.unlocked = !cap.unlocked; if (cap.unlocked) cap.locked = false; })}>{item.unlocked ? '关闭调优' : '开放候选调优'}</button></div><p className="quiet-label">候选调优只接受实物 MPN/ESR/ESL/耐压/降额数据；修改后旧环路频响失效。</p></div>;
@@ -572,35 +773,194 @@ function SelectedDetail({ selected, onStage, onRail, onCap, onLoad, onPart, onOp
   return <div className="power-form"><h4>未知项</h4><p>{item.reason}</p><p className="quiet-label">字段 {item.field} · 节点 {item.nodeId} · {item.blocking ? '阻塞验证' : '保留为不完整信息'}</p><p className="quiet-label">未知行不能单独删除来解除阻塞；必须修正关联器件的类型/引脚或对应模型事实。保存时服务端会重新核对源派生未知项。</p><button className="button subtle small" onClick={() => onOpenNode(item.nodeId)}><SlidersHorizontal size={13} />打开关联节点修正事实</button></div>;
 }
 
+function LocalEdaExplorer({ discovery, filter, onFilter, busy, onRefresh, onImportArchive, onSelectLive, onFillEprj3 }: {
+  discovery: LocalEdaDiscovery | null;
+  filter: string;
+  onFilter: (v: string) => void;
+  busy: boolean;
+  onRefresh: () => void;
+  onImportArchive: (path: string) => void;
+  onSelectLive: (sessionId: string, path: string | null) => void;
+  onFillEprj3: (path: string) => void;
+}) {
+  if (!discovery) return null;
+  const aliveSessions = discovery.sessions.filter(s => s.status === 'alive');
+  const q = filter.trim().toLowerCase();
+  const filtered = discovery.projects.filter(p => !q || p.name.toLowerCase().includes(q) || p.format.includes(q)).slice(0, 12);
+  if (!aliveSessions.length && !discovery.projects.length) return null;
+  return <div className="local-eda-panel">
+    <div className="local-eda-header">
+      <div><strong><FolderOpen size={14} />本机嘉立创专业版工程与活动会话联调</strong><small>自动扫描 Documents/LCEDA-Pro/projects 与运行态会话；只读提取不改动原工程文件</small></div>
+      <div className="power-action-row">
+        <div className="local-eda-search"><Search size={12} /><input value={filter} onChange={e => onFilter(e.target.value)} placeholder="筛选工程名 (如 foc / 280049 / 电赛)…" aria-label="筛选本机工程" /></div>
+        <button type="button" className="button subtle small" disabled={busy} onClick={onRefresh}><RefreshCw size={12} />刷新列表</button>
+      </div>
+    </div>
+    {aliveSessions.length > 0 && <div className="local-eda-sessions">
+      {aliveSessions.map(sess => <div className="local-session-chip" key={sess.sessionId}>
+        <span className={`session-dot ${sess.path ? 'ready' : 'idle'}`} />
+        <strong>会话 {sess.sessionId.slice(0, 8)}</strong>
+        <span>{sess.origin === 'user' ? '桌面窗口' : 'CLI 会话'} · {sess.title || (sess.path ? sess.path.split(/[\\/]/).pop() : '未打开具体工程')}</span>
+        {sess.path && <button type="button" className="button primary small" disabled={busy} onClick={() => onSelectLive(sess.sessionId, sess.path ?? null)}>实时读取</button>}
+      </div>)}
+    </div>}
+    {filtered.length > 0 && <div className="local-eda-list">
+      {filtered.map(item => <div className="local-eda-item" key={item.path}>
+        <span className={`format-badge ${item.format}`}>{item.format.toUpperCase()}</span>
+        <div className="local-eda-meta">
+          <strong title={item.path}>{item.name}</strong>
+          <small>{(item.sizeBytes / 1024).toFixed(0)} KB · {item.updatedAt.slice(0, 10)}</small>
+        </div>
+        {item.format === 'eprj3'
+          ? <button type="button" className="button subtle small" disabled={busy} onClick={() => onFillEprj3(item.path)}>填入宿主路径</button>
+          : <button type="button" className="button primary small" disabled={busy} onClick={() => onImportArchive(item.path)}>直读导入</button>}
+      </div>)}
+    </div>}
+  </div>;
+}
+
+function ClosedLoopTelemetry({ metrics, graphRails }: { metrics: Record<string, any>; graphRails: PowerDesign['graph']['rails'] }) {
+  const rails = Array.isArray(metrics.rails) ? metrics.rails : [];
+  const src = metrics.source as Record<string, any> | undefined;
+  if (!rails.length && !src) return null;
+  const railNameMap = new Map(graphRails.map(r => [r.id, r.name]));
+  return <div className="closed-loop-telemetry">
+    {src && <div className="telemetry-source-strip">
+      <span>启动浪涌峰值 <strong>{typeof src.startupPeakCurrentA === 'number' ? `${src.startupPeakCurrentA.toFixed(3)} A` : '—'}</strong></span>
+      <span>全过程峰值电流 <strong>{typeof src.peakCurrentA === 'number' ? `${src.peakCurrentA.toFixed(3)} A` : '—'}</strong></span>
+      <span>源端最低电压 <strong>{typeof src.minV === 'number' ? `${src.minV.toFixed(3)} V` : '—'}</strong></span>
+    </div>}
+    {rails.map((r: any) => {
+      const nom = Number(r.nominalV ?? 0);
+      const minV = Number(r.minV ?? nom);
+      const maxV = Number(r.maxV ?? nom);
+      const droopMv = Math.max(0, nom - minV) * 1000;
+      const overMv = Math.max(0, maxV - nom) * 1000;
+      const residualMv = Number(r.steadyAveragedResidualPpV ?? 0) * 1000;
+      const pct = nom > 0 ? Math.min(100, Math.max(8, (1 - (droopMv / 1000) / Math.max(nom * 0.12, 0.05)) * 100)) : 85;
+      const label = railNameMap.get(r.railId) ?? r.name ?? r.railId;
+      return <div className="telemetry-rail-row" key={r.railId ?? r.name}>
+        <div className="telemetry-rail-head">
+          <strong>{label}</strong>
+          <span>标称 {nom.toFixed(2)}V · 最低 {minV.toFixed(3)}V (-{droopMv.toFixed(1)}mV) · 过冲 +{overMv.toFixed(1)}mV · 残差 {residualMv.toFixed(2)}mV</span>
+        </div>
+        <div className="telemetry-bar-track"><div className="telemetry-bar-fill" style={{ width: `${pct}%` }} /></div>
+      </div>;
+    })}
+  </div>;
+}
+
 function PowerGraphSvg({ design, selection, onSelect }: { design: PowerDesign; selection: Selection; onSelect: (value: Selection) => void }) {
-  const { rails, stages, loads, unknowns } = design.graph;
-  const sourceRails = rails.filter(rail => rail.kind === 'source');
-  const converted = rails.filter(rail => rail.kind === 'converted');
-  const otherRails = rails.filter(rail => !['source', 'converted', 'ground', 'switch_node', 'feedback'].includes(rail.kind));
-  const lanes = [...sourceRails, ...converted, ...otherRails];
+  const { rails, stages, loads, decoupling, unknowns } = design.graph;
+  const activeStageRails = new Set<string>();
+  for (const s of stages) {
+    if (s.inputRailId) activeStageRails.add(s.inputRailId);
+    if (s.outputRailId) activeStageRails.add(s.outputRailId);
+  }
+  for (const l of loads) activeStageRails.add(l.railId);
+  for (const c of decoupling) activeStageRails.add(c.railId);
+
+  const primaryRails = rails.filter(r => ['source', 'converted', 'load'].includes(r.kind) || activeStageRails.has(r.id));
+  const auxUnknownRails = rails.filter(r => !['ground', 'switch_node', 'feedback'].includes(r.kind) && !primaryRails.includes(r));
+  const shownAux = auxUnknownRails.slice(0, 4);
+  const hiddenAuxCount = Math.max(0, auxUnknownRails.length - shownAux.length);
+  const lanes = [...primaryRails, ...shownAux];
+
+  // Compute topological column depth (left-to-right stage flow)
+  const depth = new Map<string, number>();
+  for (const r of primaryRails) {
+    if (r.kind === 'source' || (!stages.some(s => s.outputRailId === r.id) && stages.some(s => s.inputRailId === r.id))) {
+      depth.set(r.id, 0);
+    }
+  }
+  if (depth.size === 0 && primaryRails[0]) depth.set(primaryRails[0].id, 0);
+  let changed = true;
+  let guard = 0;
+  while (changed && guard++ < 12) {
+    changed = false;
+    for (const s of stages) {
+      if (!s.inputRailId || !s.outputRailId) continue;
+      const dIn = depth.get(s.inputRailId);
+      if (dIn != null) {
+        const nextD = Math.min(4, dIn + 1);
+        if ((depth.get(s.outputRailId) ?? -1) < nextD) {
+          depth.set(s.outputRailId, nextD);
+          changed = true;
+        }
+      }
+    }
+  }
+  const maxStageCol = Math.max(0, ...depth.values());
+  for (const r of primaryRails) {
+    if (!depth.has(r.id)) depth.set(r.id, r.kind === 'load' ? Math.max(1, maxStageCol) : Math.min(1, maxStageCol + 1));
+  }
+  for (const r of shownAux) depth.set(r.id, Math.max(1, maxStageCol));
+
+  const columns = new Map<number, typeof lanes>();
+  for (const r of lanes) {
+    const c = depth.get(r.id) ?? 0;
+    if (!columns.has(c)) columns.set(c, []);
+    columns.get(c)!.push(r);
+  }
+  const sortedCols = [...columns.keys()].sort((a, b) => a - b);
   const position = new Map<string, { x: number; y: number }>();
-  lanes.forEach((rail, index) => position.set(rail.id, { x: 45 + (rail.kind === 'source' ? 0 : 280), y: 36 + index * 76 }));
-  const height = Math.max(240, lanes.length * 76 + 60);
-  return <div className="power-graph-wrap"><svg viewBox={`0 0 760 ${height}`} role="img" aria-label="整板电源图">
-    <defs><marker id="power-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#6f8a63" /></marker></defs>
+  let maxRows = 1;
+  sortedCols.forEach((colKey, colIdx) => {
+    const list = columns.get(colKey)!;
+    maxRows = Math.max(maxRows, list.length);
+    list.forEach((rail, rowIdx) => {
+      position.set(rail.id, { x: 24 + colIdx * 242, y: 46 + rowIdx * 74 });
+    });
+  });
+
+  const shownUnknowns = [...unknowns].sort((a, b) => Number(b.blocking) - Number(a.blocking)).slice(0, 5);
+  const treeBottom = 46 + maxRows * 74;
+  const diagRowY = shownUnknowns.length ? treeBottom + 26 : treeBottom;
+  const totalWidth = Math.max(820, sortedCols.length * 242 + 20, shownUnknowns.length * 164 + 36);
+  const totalHeight = Math.max(230, (shownUnknowns.length ? diagRowY + 56 : treeBottom + 18) + (hiddenAuxCount > 0 ? 22 : 0));
+
+  return <div className="power-graph-wrap"><svg viewBox={`0 0 ${totalWidth} ${totalHeight}`} role="img" aria-label="整板电源图">
+    <defs>
+      <marker id="power-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#22d3ee" /></marker>
+    </defs>
+    {sortedCols.map((colKey, colIdx) => <text key={`hdr-${colKey}`} x={28 + colIdx * 242} y={24} fontSize="9" fill="#527196" letterSpacing="0.8">{colIdx === 0 ? 'INPUT / SOURCE BUS' : `STAGE LEVEL ${colIdx}`}</text>)}
     {stages.filter(stage => stage.inputRailId && stage.outputRailId).map(stage => {
       const a = position.get(stage.inputRailId!), b = position.get(stage.outputRailId!);
       if (!a || !b) return null;
-      const x1 = a.x + 150, y1 = a.y + 20, x2 = b.x, y2 = b.y + 20, mid = (x1 + x2) / 2;
-      return <g key={stage.id}><path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="#9fb292" strokeWidth="1.6" markerEnd="url(#power-arrow)" /><text x={mid} y={Math.min(y1, y2) - 5} textAnchor="middle" fontSize="10" fill="#56704d">{stage.refdes} · {stage.kind}</text></g>;
+      const x1 = a.x + 162, y1 = a.y + 24, x2 = b.x, y2 = b.y + 24, mid = (x1 + x2) / 2;
+      const label = `${stage.refdes} · ${stage.kind}`;
+      const pillW = Math.max(58, label.length * 5.6 + 12);
+      const pillY = (y1 + y2) / 2 - 20;
+      return <g key={stage.id}>
+        <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="#22d3ee" strokeOpacity="0.18" strokeWidth="5" />
+        <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="#22d3ee" strokeOpacity="0.82" strokeWidth="1.75" markerEnd="url(#power-arrow)" />
+        <rect x={mid - pillW / 2} y={pillY} width={pillW} height="17" rx="8.5" fill="#091526" stroke="#1e496d" strokeWidth="1" />
+        <text x={mid} y={pillY + 11.5} textAnchor="middle" fontSize="9.5" fill="#7dd3fc" fontWeight="600">{label}</text>
+      </g>;
     })}
     {lanes.map(rail => {
       const p = position.get(rail.id)!;
-      const railStages = stages.filter(stage => stage.outputRailId === rail.id);
       const railLoads = loads.filter(load => load.railId === rail.id);
+      const railCaps = decoupling.filter(cap => cap.railId === rail.id);
+      const accent = rail.kind === 'source' ? '#14b8a6' : rail.kind === 'converted' ? '#38bdf8' : rail.kind === 'load' ? '#a78bfa' : '#f59e0b';
       return <g key={rail.id} className={`power-node ${rail.kind}`} transform={`translate(${p.x} ${p.y})`} role="button" tabIndex={0} aria-label={`电源轨 ${rail.name}`} onClick={() => onSelect({ kind: 'rail', id: rail.id })} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect({ kind: 'rail', id: rail.id }); } }}>
-        <rect width="150" height="42" rx="8" className={selection?.kind === 'rail' && selection.id === rail.id ? 'selected' : ''} />
-        <text x="10" y="18" fontSize="11" fontWeight="600">{rail.name.slice(0, 20)}</text>
-        <text x="10" y="33" fontSize="9">{rail.voltageTypicalV == null ? '电压未知' : `${rail.voltageTypicalV} V`}{rail.currentMaxA ? ` · 限 ${rail.currentMaxA} A` : ''}</text>
-        {railLoads.length > 0 && <text x="158" y="26" fontSize="9" fill="#687b5e">负载 {railLoads.length}</text>}
-        {railStages.length > 0 && <text x="158" y="40" fontSize="9" fill="#7b8b72">{railStages.map(stage => stage.refdes).join(' / ')}</text>}
+        <rect width="162" height="48" rx="8" className={selection?.kind === 'rail' && selection.id === rail.id ? 'selected' : ''} />
+        <line x1="3" y1="8" x2="3" y2="40" stroke={accent} strokeWidth="3" strokeLinecap="round" />
+        <text x="11" y="19" fontSize="11" fontWeight="600">{rail.name.slice(0, 18)}</text>
+        <text x="11" y="35" fontSize="9.5">{rail.voltageTypicalV == null ? '电压待确认' : `${rail.voltageTypicalV} V`}{rail.currentMaxA ? ` · 限 ${rail.currentMaxA}A` : ''}</text>
+        {railCaps.length > 0 && <text x="154" y="18" textAnchor="end" fontSize="8.5" fill="#67e8f9">C×{railCaps.length}</text>}
+        {railLoads.length > 0 && <text x="154" y="35" textAnchor="end" fontSize="8.5" fill="#34d399">负载×{railLoads.length}</text>}
       </g>;
     })}
-    {unknowns.slice(0, 5).map((unknown, index) => <g key={unknown.id} className="power-node unknown" transform={`translate(${560} ${36 + index * 54})`} role="button" tabIndex={0} aria-label={`未知项 ${unknown.field}：${unknown.reason}`} onClick={() => onSelect({ kind: 'unknown', id: unknown.id })} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect({ kind: 'unknown', id: unknown.id }); } }}><rect width="155" height="40" rx="7" /><text x="8" y="17" fontSize="9">未知 · {unknown.field}</text><text x="8" y="31" fontSize="8">{unknown.reason.slice(0, 24)}</text></g>)}
+    {shownUnknowns.length > 0 && <g>
+      <line x1="24" y1={diagRowY - 12} x2={totalWidth - 24} y2={diagRowY - 12} stroke="#1e3352" strokeDasharray="4 4" />
+      <text x="24" y={diagRowY - 17} fontSize="8.5" fill="#d97706" letterSpacing="0.7">UNRESOLVED DIAGNOSTICS (TOP {shownUnknowns.length})</text>
+      {shownUnknowns.map((unknown, index) => <g key={unknown.id} className="power-node unknown" transform={`translate(${24 + index * 160} ${diagRowY})`} role="button" tabIndex={0} aria-label={`未知项 ${unknown.field}：${unknown.reason}`} onClick={() => onSelect({ kind: 'unknown', id: unknown.id })} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect({ kind: 'unknown', id: unknown.id }); } }}>
+        <rect width="152" height="42" rx="7" className={selection?.kind === 'unknown' && selection.id === unknown.id ? 'selected' : ''} />
+        <text x="9" y="17" fontSize="9.5" fontWeight="600">未知 · {unknown.field}</text>
+        <text x="9" y="32" fontSize="8.5">{unknown.reason.slice(0, 19)}</text>
+      </g>)}
+    </g>}
+    {hiddenAuxCount > 0 && <text x="24" y={totalHeight - 8} fontSize="9" fill="#647e9e">+ 已自动折叠 {hiddenAuxCount} 条非供电信号网络（GPIO / ADC / 局部连线），不计入直流主供电树</text>}
   </svg></div>;
 }
