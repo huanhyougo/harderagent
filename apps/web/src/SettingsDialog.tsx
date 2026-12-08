@@ -2,15 +2,25 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { SettingsSchema, MODEL_TOKEN_LIMITS, ModelCapabilitySchema, ModelListSchema, EdaCapabilitySchema, type Settings, type Capabilities, type Project } from '@harderagent/contracts';
 import { DesignConstraintsEditor } from './DesignConstraintsEditor';
-import { PlugZap, ShieldCheck, LoaderCircle, CircuitBoard, AlertCircle, Search } from 'lucide-react';
+import { PlugZap, ShieldCheck, LoaderCircle, CircuitBoard, AlertCircle, Search, Sun } from 'lucide-react';
 import { api } from './api';
+import { UI_SCALE_MIN, UI_SCALE_MAX, type ThemeMode, type ScalePreference, type ResolvedTheme } from './uiPreferences';
+
+type AppearanceProps = {
+  themeMode: ThemeMode;
+  onThemeModeChange: (mode: ThemeMode) => void;
+  scalePref: ScalePreference;
+  onScalePrefChange: (pref: ScalePreference) => void;
+  resolvedTheme: ResolvedTheme;
+  resolvedScalePct: number;
+};
 
 const PublicSettings = z.object({ settings: SettingsSchema, keyConfigured: z.boolean() });
 function profile(settings: Settings) {
   try { const url = new URL(settings.modelBaseUrl); if (url.pathname === '/') url.pathname = '/v1'; return `${settings.modelProtocol}:${url.href.replace(/\/+$/, '')}`; }
   catch { return ''; }
 }
-export function SettingsBody({ capabilities, refresh, onError, onClose, project, busyRun, onApplied }: { capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void; onClose: () => void; project: Project | null; busyRun: boolean; onApplied: () => Promise<void> }) {
+export function SettingsBody({ capabilities, refresh, onError, onClose, project, busyRun, onApplied, appearance }: { capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void; onClose: () => void; project: Project | null; busyRun: boolean; onApplied: () => Promise<void>; appearance?: AppearanceProps }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [saved, setSaved] = useState<Settings | null>(null);
   const [keyConfigured, setKeyConfigured] = useState(false);
@@ -84,6 +94,32 @@ export function SettingsBody({ capabilities, refresh, onError, onClose, project,
     <div className="eda-note"><AlertCircle size={16} /><p>{capabilities?.eda.reason ?? '需要 4.1.70 及以上版本。版本满足后，仍需完成实际 CLI 验证。'}</p></div>
     <button className="button" onClick={() => perform('eda')} disabled={!!busy}>{busy === 'eda' ? <LoaderCircle size={16} className="spin" /> : <Search size={16} />}检查客户端版本</button>
     <DesignConstraintsEditor project={project} busyRun={busyRun} onApplied={onApplied} />
+    {appearance && (
+      <>
+        <div className="settings-section-label eda-label"><Sun size={17} /><h3>外观与界面大小</h3><span className="muted-tag">{appearance.resolvedTheme === 'light' ? '当前纯白' : '当前纯黑'} · {appearance.resolvedScalePct}%</span></div>
+        <div className="appearance-settings-card">
+          <div className="scale-popover-row">
+            <div><span>主题模式（支持跟随系统与日出白天）</span><strong>{appearance.themeMode === 'system' ? '跟随系统' : appearance.themeMode === 'daylight' ? '日出白天 (06:30–18:30)' : appearance.themeMode === 'light' ? '纯白' : '纯黑'}</strong></div>
+            <div className="scale-presets">
+              <button type="button" className={appearance.themeMode === 'system' ? 'active' : ''} onClick={() => appearance.onThemeModeChange('system')}>跟随系统</button>
+              <button type="button" className={appearance.themeMode === 'daylight' ? 'active' : ''} onClick={() => appearance.onThemeModeChange('daylight')}>日出白天</button>
+              <button type="button" className={appearance.themeMode === 'light' ? 'active' : ''} onClick={() => appearance.onThemeModeChange('light')}>纯白</button>
+              <button type="button" className={appearance.themeMode === 'dark' ? 'active' : ''} onClick={() => appearance.onThemeModeChange('dark')}>纯黑</button>
+            </div>
+          </div>
+          <div className="scale-popover-row">
+            <div><span>字体与面板尺度</span><strong>{appearance.scalePref === 'auto' ? `自动适配 (${appearance.resolvedScalePct}%)` : `${appearance.resolvedScalePct}%`}</strong></div>
+            <input type="range" min={UI_SCALE_MIN} max={UI_SCALE_MAX} step={5} value={appearance.resolvedScalePct} aria-label="设置弹窗字体缩放" onChange={e => appearance.onScalePrefChange(Number(e.target.value))} />
+            <div className="scale-presets">
+              <button type="button" className={appearance.scalePref === 'auto' ? 'active' : ''} onClick={() => appearance.onScalePrefChange('auto')}>自动</button>
+              <button type="button" className={appearance.scalePref === 85 ? 'active' : ''} onClick={() => appearance.onScalePrefChange(85)}>紧凑 85%</button>
+              <button type="button" className={appearance.scalePref === 100 ? 'active' : ''} onClick={() => appearance.onScalePrefChange(100)}>标准 100%</button>
+              <button type="button" className={appearance.scalePref === 115 ? 'active' : ''} onClick={() => appearance.onScalePrefChange(115)}>放大 115%</button>
+            </div>
+          </div>
+        </div>
+      </>
+    )}
     {notice && <div className="settings-notice" role="status">{notice}</div>}
   </> : <div className="loading-state"><LoaderCircle className="spin" />正在读取配置…</div>}</div>
     <div className="dialog-actions"><button className="button" onClick={onClose}>关闭</button><button className="button primary" onClick={() => perform('save')} disabled={!!busy || !settings}>{busy === 'save' && <LoaderCircle size={16} className="spin" />}保存设置</button></div>

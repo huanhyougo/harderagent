@@ -90,7 +90,7 @@ def run_checks(base_url):
         page.get_by_role("tab", name="电源树", exact=True).click()
         expect(page.get_by_role("heading", name="Harder Power / 电源树")).to_be_visible()
         page.get_by_role("button", name="展开电源树", exact=True).click()
-        expect(page.get_by_role("separator")).to_have_attribute("aria-valuenow", "35")
+        expect(page.get_by_role("separator")).to_have_attribute("aria-valuenow", "65")
         expect(page.locator(".power-graph-wrap")).to_be_visible()
         expect(page.locator(".power-summary-bar")).to_contain_text("4 级")
         expect(page.locator(".power-unknown-strip")).to_contain_text("未知项")

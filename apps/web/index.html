@@ -3,9 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#070b12" />
+    <meta name="theme-color" content="#000000" />
     <title>Harder · 硬件 Agent 工作台</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('harder.theme') || 'system';
+          var theme = mode === 'light' || mode === 'dark' ? mode : mode === 'daylight'
+            ? ((new Date().getHours() * 60 + new Date().getMinutes()) >= 390 && (new Date().getHours() * 60 + new Date().getMinutes()) < 1110 ? 'light' : 'dark')
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.dataset.themeMode = mode;
+          var rawScale = localStorage.getItem('harder.uiScale') || 'auto';
+          var w = window.innerWidth, h = window.innerHeight;
+          var pct = rawScale === 'auto'
+            ? (w >= 1760 && h >= 980 ? 105 : w >= 1400 && h >= 840 ? 100 : w >= 1100 && h >= 700 ? 94 : w <= 760 ? 95 : 90)
+            : Math.max(80, Math.min(120, Math.round(Number(rawScale) || 100)));
+          document.documentElement.style.setProperty('--ui-scale', (pct / 100).toFixed(2));
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>

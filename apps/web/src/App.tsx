@@ -13,8 +13,14 @@ import {
   CircuitBoard, Layers3, MessageSquare, FolderOpen, FileText, Cpu, Box, ShieldCheck,
   Download, Cable, PlugZap, CircleHelp, AlertCircle, LoaderCircle, Square, RotateCcw, Radio,
   SlidersHorizontal, GripVertical, CheckCircle2, Maximize2, Minimize2, Network, Sparkles, FileSpreadsheet,
+  Sun, Moon, Monitor, Sunrise, Type,
 } from 'lucide-react';
 import { api, readLocal, writeLocal } from './api';
+import {
+  readThemeMode, writeThemeMode, readScalePreference, writeScalePreference,
+  applyUiPreferencesToDom, UI_SCALE_MIN, UI_SCALE_MAX,
+  type ThemeMode, type ScalePreference, type ResolvedTheme,
+} from './uiPreferences';
 import { ResearchWorkspace, ResearchActivity } from './ResearchWorkspace';
 import type { EdaCrossProbe } from './PcbWorkspace';
 
@@ -145,8 +151,13 @@ export function App() {
   const [streamConnected, setStreamConnected] = useState(false);
   const [liveReply, setLiveReply] = useState<{ runId: string; responseId: string; text: string } | null>(null);
   const [mobilePane, setMobilePane] = useState('chat');
-  const [leftWidth, setLeftWidth] = useState(() => Math.max(35, Math.min(65, Number(readLocal('harder.split') ?? 54))));
+  const [leftWidth, setLeftWidth] = useState(() => Math.max(25, Math.min(78, Number(readLocal('harder.split') ?? 54))));
+  const [themeMode, setThemeMode] = useState<ThemeMode>(readThemeMode);
+  const [scalePref, setScalePref] = useState<ScalePreference>(readScalePreference);
+  const [uiApplied, setUiApplied] = useState<{ resolvedTheme: ResolvedTheme; scalePct: number }>(() => applyUiPreferencesToDom(readThemeMode(), readScalePreference()));
+  const [showDisplayMenu, setShowDisplayMenu] = useState(false);
   const splitRef = useRef<HTMLDivElement>(null);
+  const displayMenuRef = useRef<HTMLDivElement>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
   const selectedRef = useRef(selected);
   const detailRequest = useRef(0);
@@ -301,12 +312,54 @@ export function App() {
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  useEffect(() => {
+    const sync = () => setUiApplied(applyUiPreferencesToDom(themeMode, scalePref));
+    sync();
+    const media = window.matchMedia?.('(prefers-color-scheme: light)');
+    const onMedia = () => { if (themeMode === 'system') sync(); };
+    const onResize = () => { if (scalePref === 'auto') sync(); };
+    media?.addEventListener('change', onMedia);
+    window.addEventListener('resize', onResize);
+    const timer = themeMode === 'daylight' ? setInterval(sync, 60_000) : undefined;
+    return () => {
+      media?.removeEventListener('change', onMedia);
+      window.removeEventListener('resize', onResize);
+      if (timer) clearInterval(timer);
+    };
+  }, [themeMode, scalePref]);
+
+  useEffect(() => {
+    if (!showDisplayMenu) return;
+    const onPointer = (event: MouseEvent) => {
+      if (displayMenuRef.current && !displayMenuRef.current.contains(event.target as Node)) setShowDisplayMenu(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowDisplayMenu(false); };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onPointer); document.removeEventListener('keydown', onKey); };
+  }, [showDisplayMenu]);
+
+  function updateThemeMode(mode: ThemeMode) {
+    setThemeMode(mode);
+    writeThemeMode(mode);
+  }
+  function updateScalePref(pref: ScalePreference) {
+    const normalized = pref === 'auto' ? 'auto' : Math.max(UI_SCALE_MIN, Math.min(UI_SCALE_MAX, Math.round(pref)));
+    setScalePref(normalized);
+    writeScalePreference(normalized);
+  }
+  function updateSplitWidth(next: number) {
+    const clamped = Math.max(25, Math.min(78, Math.round(next)));
+    setLeftWidth(clamped);
+    writeLocal('harder.split', String(clamped));
+  }
+
   function startDrag(e: ReactPointerEvent<HTMLDivElement>) {
     e.currentTarget.setPointerCapture(e.pointerId);
     const move = (event: PointerEvent) => {
       const rect = splitRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const next = Math.max(35, Math.min(65, ((event.clientX - rect.left) / rect.width) * 100));
+      const next = Math.max(25, Math.min(78, ((event.clientX - rect.left) / rect.width) * 100));
       setLeftWidth(next); writeLocal('harder.split', String(next));
     };
     const stop = () => { document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', stop); };
@@ -323,7 +376,12 @@ export function App() {
   return <div className="app-shell">
     <aside className="rail" aria-label="工作台导航"><a className="brand-link" href="/" aria-label="Harder 工作台"><Logo small /></a><div className="rail-navigation"><button className="rail-button selected" aria-label="工程列表" onClick={() => setShowProjects(v => !v)}><Layers3 size={21} /></button><button className="rail-button" aria-label="新建工程" onClick={newBlank}><Plus size={21} /></button></div><div className="rail-bottom"><button className="rail-button" aria-label="打开设置" onClick={() => setShowSettings(true)}><Settings2 size={21} /></button><button className="rail-button" aria-label="查看使用说明" onClick={() => { setTab('plan'); setMobilePane('workspace'); }}><CircleHelp size={20} /></button><span className="avatar">H</span></div></aside>
     <div className="main-shell">
-      <header className="topbar"><div className="project-picker"><button className="project-title" onClick={() => setShowProjects(v => !v)}><span className="project-symbol"><CircuitBoard size={17} /></span><span>{project?.name ?? (loading ? '正在加载…' : '我的工作台')}</span><ChevronDown size={15} /></button>{project && <span className="revision-tag">{revision(project.revision)}</span>}</div><div className="topbar-actions"><span className={`service-status ${online ? '' : 'offline'}`}><i />{online ? '本机服务已连接' : '本机服务未连接'}</span><span className="topbar-divider" /><button className="button subtle small" onClick={newBlank}><Plus size={15} />新建工程</button><button className="button small" disabled={!project || busy} onClick={exportProject}><Download size={15} />导出需求</button></div></header>
+      <header className="topbar"><div className="project-picker"><button className="project-title" onClick={() => setShowProjects(v => !v)}><span className="project-symbol"><CircuitBoard size={16} /></span><span>{project?.name ?? (loading ? '正在加载…' : '我的工作台')}</span><ChevronDown size={14} /></button>{project && <span className="revision-tag">{revision(project.revision)}</span>}</div><div className="topbar-actions"><span className={`service-status ${online ? '' : 'offline'}`}><i />{online ? '本机服务已连接' : '本机服务未连接'}</span><div className="theme-switcher" role="group" aria-label="界面主题切换">
+        <button type="button" className={themeMode === 'system' ? 'active' : ''} onClick={() => updateThemeMode('system')} title="跟随系统日夜自动切换" aria-label="跟随系统主题"><Monitor size={12} /><span>系统</span></button>
+        <button type="button" className={themeMode === 'daylight' ? 'active' : ''} onClick={() => updateThemeMode('daylight')} title="随日出日落(06:30–18:30)自动切换纯白/纯黑" aria-label="随日出白天自动切换"><Sunrise size={12} /><span>日出</span></button>
+        <button type="button" className={themeMode === 'light' ? 'active' : ''} onClick={() => updateThemeMode('light')} title="纯白日间主题" aria-label="纯白主题"><Sun size={12} /><span>纯白</span></button>
+        <button type="button" className={themeMode === 'dark' ? 'active' : ''} onClick={() => updateThemeMode('dark')} title="纯黑夜间主题" aria-label="纯黑主题"><Moon size={12} /><span>纯黑</span></button>
+      </div><div className="scale-control-wrap" ref={displayMenuRef}><button type="button" className="scale-trigger" aria-label="界面尺寸与字号调节" aria-expanded={showDisplayMenu} onClick={() => setShowDisplayMenu(v => !v)} title="自由调节字号、界面大小与分栏比例"><Type size={12} /><span>{scalePref === 'auto' ? `自动 ${uiApplied.scalePct}%` : `${uiApplied.scalePct}%`}</span></button>{showDisplayMenu && <div className="scale-popover" role="dialog" aria-label="界面显示与大小调控"><div className="scale-popover-head"><span>显示与大小调控</span><span className="quiet-label">{uiApplied.resolvedTheme === 'light' ? '纯白' : '纯黑'} · {uiApplied.scalePct}%</span></div><div className="scale-popover-row"><div><span>字体与界面缩放</span><strong>{scalePref === 'auto' ? `自适应 (${uiApplied.scalePct}%)` : `${uiApplied.scalePct}%`}</strong></div><input type="range" min={UI_SCALE_MIN} max={UI_SCALE_MAX} step={5} value={uiApplied.scalePct} aria-label="字体与界面缩放百分比" onChange={e => updateScalePref(Number(e.target.value))} /><div className="scale-presets"><button type="button" className={scalePref === 'auto' ? 'active' : ''} onClick={() => updateScalePref('auto')}>自动</button><button type="button" className={scalePref === 85 ? 'active' : ''} onClick={() => updateScalePref(85)}>紧凑 85%</button><button type="button" className={scalePref === 100 ? 'active' : ''} onClick={() => updateScalePref(100)}>标准 100%</button><button type="button" className={scalePref === 115 ? 'active' : ''} onClick={() => updateScalePref(115)}>大字 115%</button></div></div><div className="scale-popover-row"><div><span>左侧工作区占比</span><strong>{Math.round(leftWidth)}%</strong></div><input type="range" min={25} max={78} step={1} value={Math.round(leftWidth)} aria-label="左侧工作区宽度占比" onChange={e => updateSplitWidth(Number(e.target.value))} /><div className="scale-presets"><button type="button" className={Math.round(leftWidth) === 42 ? 'active' : ''} onClick={() => updateSplitWidth(42)}>42%</button><button type="button" className={Math.round(leftWidth) === 54 ? 'active' : ''} onClick={() => updateSplitWidth(54)}>54%</button><button type="button" className={Math.round(leftWidth) === 65 ? 'active' : ''} onClick={() => updateSplitWidth(65)}>65%</button><button type="button" className={Math.round(leftWidth) === 75 ? 'active' : ''} onClick={() => updateSplitWidth(75)}>75%</button></div></div></div>}</div><span className="topbar-divider" /><button className="button subtle small" onClick={newBlank}><Plus size={14} />新建工程</button><button className="button small" disabled={!project || busy} onClick={exportProject}><Download size={14} />导出需求</button></div></header>
       {showProjects && <div className="project-popover"><div className="popover-title">本机工程 <span>{projects.length}</span><button className="icon-button" aria-label="关闭工程列表" onClick={() => setShowProjects(false)}><X size={15} /></button></div>{projects.length === 0 ? <p className="popover-empty">还没有工程，先记录你的第一个想法。</p> : projects.map(p => <button key={p.id} className={`project-option ${p.id === selected ? 'active' : ''}`} onClick={() => { setSelected(p.id); setShowProjects(false); }}><CircuitBoard size={17} /><span><strong>{p.name}</strong><small>{revision(p.revision)} · {date(p.updatedAt)}</small></span>{p.id === selected && <Check size={15} />}</button>)}<button className="button subtle full" onClick={() => { setShowProjects(false); newBlank(); }}><Plus size={16} />新建工程</button></div>}
       <div className="stagebar"><span className="stage-caption">设计流程</span><div className="stages">{stages.map((stage, index) => <div key={stage.id} className={`stage ${project?.stage === stage.id ? 'current' : ''}`}><span className="stage-number">{String(index + 1).padStart(2, '0')}</span><span>{stage.label}</span>{index < 4 && <ChevronRight className="stage-chevron" size={13} />}</div>)}</div><span className="phase-tag">P2 · 研究与选型</span></div>
       {error && <div className="error-banner" role="alert"><AlertCircle size={17} /><span>{error}</span><button onClick={() => { setError(''); if (!online) { refreshCapabilities().catch(e => setError(e.message)); } }} aria-label="关闭错误提示"><X size={16} /></button></div>}
@@ -389,7 +447,7 @@ export function App() {
           )}
           {tab === 'files' && <div className="panel-content"><div className="section-heading"><span className="eyebrow">PROJECT ARTIFACTS</span><h2>留下一份可追溯的记录</h2><p>文件绑定实际生成时间与需求修订。</p></div>{detail?.artifacts.length ? <div className="artifact-list">{detail.artifacts.map(file => <div className="artifact" key={file.id}><span className="file-icon"><FileText size={21} /></span><div><strong>{file.name}</strong><small>{revision(file.revision)} · {date(file.createdAt)} · {(file.size / 1024).toFixed(1)} KB</small><p>{file.kind === 'schematic-svg' ? '嘉立创实际原理图 SVG' : file.kind === 'pcb-svg' ? '嘉立创真实回读 2D PCB 版图 SVG（含双面覆铜与丝印包络）' : file.kind === 'bom-csv' ? '嘉立创 SMT 标准物料清单 BOM CSV（Comment / Designator / Footprint / LCSC Part #）' : file.kind === 'cpl-csv' ? '嘉立创 SMT 贴片坐标表 CPL CSV（Designator / Mid X / Mid Y / Layer / Rotation）' : file.kind.startsWith('design-') ? '同一快照的设计摘要 · 包含有效规则和绘图前置检查' : '本机需求记录 · 包含消息、修订与运行状态'}</p></div><a className="button small" href={`/api/projects/${file.projectId}/artifacts/${file.id}`} download={file.name} aria-label={`下载 ${file.name}`}><Download size={14} />下载</a></div>)}</div> : <EmptyState icon={FolderOpen} title="暂无生成文件">可导出已保存的需求记录，或在原理图页读取嘉立创实际 SVG。原生工程、BOM 和检查报告仍待对应流程。</EmptyState>}{(schSummary || mfgSummary?.hasPcb) && <button className="button primary full" disabled={!project || busy} onClick={exportMfgFiles}><FileSpreadsheet size={16} />导出嘉立创 SMT BOM &amp; CPL CSV</button>}<button className="button full" disabled={!project || busy} onClick={exportProject}><Download size={16} />导出当前需求 JSON</button><button className="button full" disabled={!project || busy} onClick={exportDesign}><FileText size={16} />导出设计摘要 JSON / Markdown</button><div className="info-note"><FileText size={17} /><p>JSON、BOM/CPL CSV 和 SVG 快照分别记录需求、贴片量产表与宿主图纸；原生 .eprj3 工程保存在本机工程隔离目录中。</p></div></div>}
         </div><div className="integration-strip"><button onClick={() => setShowSettings(true)}><span className={`status-dot ${capabilities?.model.status === 'verified' ? 'green' : ''}`} /><span>模型</span><strong>{capabilities?.model.status === 'verified' ? '工具调用已验证' : capabilities?.model.status === 'unconfigured' ? '未配置' : '待验证'}</strong><ArrowUpRight size={12} /></button><button onClick={() => setShowSettings(true)}><span className={`status-dot ${capabilities?.eda.status === 'blocked' ? 'amber' : ''}`} /><span>嘉立创</span><strong>{capabilities?.eda.version ? `v${capabilities.eda.version}` : '待配置'}</strong><span className="quiet-label">{capabilities?.eda.status === 'blocked' ? '版本不满足' : detail?.artifacts.some(f => f.kind === 'schematic-svg' && f.source === 'eda') ? 'SVG 已读取' : 'CLI 未验证'}</span></button></div></section>
-        <div className="split-handle" role="separator" aria-label="调整工作区与对话宽度" aria-orientation="vertical" tabIndex={0} aria-valuenow={Math.round(leftWidth)} aria-valuemin={35} aria-valuemax={65} onPointerDown={startDrag} onKeyDown={e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); const value = Math.max(35, Math.min(65, leftWidth + (e.key === 'ArrowRight' ? 2 : -2))); setLeftWidth(value); writeLocal('harder.split', String(value)); } }}><GripVertical size={14} /></div>
+        <div className="split-handle" role="separator" aria-label="调整工作区与对话宽度" aria-orientation="vertical" tabIndex={0} aria-valuenow={Math.round(leftWidth)} aria-valuemin={25} aria-valuemax={78} onPointerDown={startDrag} onKeyDown={e => { if (['ArrowLeft', 'ArrowRight'].includes(e.key)) { e.preventDefault(); const value = Math.max(25, Math.min(78, leftWidth + (e.key === 'ArrowRight' ? 2 : -2))); setLeftWidth(value); writeLocal('harder.split', String(value)); } }}><GripVertical size={14} /></div>
         <section className={`chat-pane ${mobilePane === 'chat' ? 'mobile-visible' : ''}`} aria-label="需求对话">
           <div className="pane-heading"><div><MessageSquare size={17} /><h2>需求与对话</h2></div><span className="quiet-label">{project ? '自动保存到本机' : '从一个想法开始'}</span></div>
           <div className="chat-scroll">
@@ -430,10 +488,10 @@ export function App() {
       <footer className="app-footer"><span><Logo small /><strong>HARDER</strong><span>硬件 Agent 工作台</span></span><span>本机模式<span className="footer-dot">·</span>数据保存在当前电脑<span className="footer-dot">·</span><span className="version-text">v0.1.0</span></span></footer>
     </div>
     {newProject && <Dialog title="新建硬件工程" subtitle="先给这个想法一个名字，需求可以随时补充。" onClose={closeNew}><form onSubmit={createProject}><label className="field">工程名称<input value={newProject.name} required maxLength={80} placeholder="例如：环境温度采集板" onChange={e => setNewProject({ ...newProject, name: e.target.value })} /></label><label className="field">初始需求<span className="optional">可选</span><textarea rows={5} value={newProject.content} maxLength={12000} placeholder="用途、供电、接口，以及已确定的型号或参数…" onChange={e => setNewProject({ ...newProject, content: e.target.value })} /></label><div className="dialog-note"><FolderOpen size={16} />建立本机需求记录，嘉立创工程将在绘图阶段创建。</div><div className="dialog-actions"><button className="button" type="button" onClick={closeNew}>取消</button><button className="button primary" disabled={busy || !newProject.name.trim()} type="submit">{busy ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />}建立工程</button></div></form></Dialog>}
-    {showSettings && <SettingsDialog onClose={closeSettings} capabilities={capabilities} refresh={refreshCapabilities} onError={message => setError(message)} project={project ?? null} busyRun={!!activeRun || !!latest?.recoveryRequired} onApplied={() => project ? refreshDetail(project.id) : Promise.resolve()} />}
+    {showSettings && <SettingsDialog onClose={closeSettings} capabilities={capabilities} refresh={refreshCapabilities} onError={message => setError(message)} project={project ?? null} busyRun={!!activeRun || !!latest?.recoveryRequired} onApplied={() => project ? refreshDetail(project.id) : Promise.resolve()} appearance={{ themeMode, onThemeModeChange: updateThemeMode, scalePref, onScalePrefChange: updateScalePref, resolvedTheme: uiApplied.resolvedTheme, resolvedScalePct: uiApplied.scalePct }} />}
   </div>;
 }
 
-function SettingsDialog(props: { onClose: () => void; capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void; project: Project | null; busyRun: boolean; onApplied: () => Promise<void> }) {
+function SettingsDialog(props: { onClose: () => void; capabilities: Capabilities | null; refresh: () => Promise<void>; onError: (message: string) => void; project: Project | null; busyRun: boolean; onApplied: () => Promise<void>; appearance?: { themeMode: ThemeMode; onThemeModeChange: (m: ThemeMode) => void; scalePref: ScalePreference; onScalePrefChange: (p: ScalePreference) => void; resolvedTheme: ResolvedTheme; resolvedScalePct: number } }) {
   return <Dialog title="连接与设置" subtitle="配置模型、客户端和自己的设计偏好。" onClose={props.onClose} wide movable><Suspense fallback={<div className="settings-body"><p className="quiet-label">正在加载设置…</p></div>}><SettingsBody {...props} /></Suspense></Dialog>;
 }

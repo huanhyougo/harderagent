@@ -340,10 +340,10 @@ export function PcbWorkspace({
               ['top', '顶层走线', '#ef4444'],
               ['bottom', '底层走线', '#3b82f6'],
               ['pour', 'GND 覆铜', '#10b981'],
-              ['pads', '焊盘', '#fbbf24'],
-              ['vias', '过孔', '#cbd5e1'],
-              ['silk', '丝印位号', '#f8fafc'],
-              ['rats', '飞线', '#38bdf8'],
+              ['pads', '焊盘', '#eab308'],
+              ['vias', '过孔', '#94a3b8'],
+              ['silk', '丝印位号', '#71717a'],
+              ['rats', '飞线', '#0284c7'],
             ] as const).map(([key, label, dotColor]) => (
               <button
                 key={key}

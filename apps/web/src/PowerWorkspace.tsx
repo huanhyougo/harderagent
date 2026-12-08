@@ -921,9 +921,9 @@ function PowerGraphSvg({ design, selection, onSelect }: { design: PowerDesign; s
 
   return <div className="power-graph-wrap"><svg viewBox={`0 0 ${totalWidth} ${totalHeight}`} role="img" aria-label="整板电源图">
     <defs>
-      <marker id="power-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#22d3ee" /></marker>
+      <marker id="power-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--svg-edge)" /></marker>
     </defs>
-    {sortedCols.map((colKey, colIdx) => <text key={`hdr-${colKey}`} x={28 + colIdx * 242} y={24} fontSize="9" fill="#527196" letterSpacing="0.8">{colIdx === 0 ? 'INPUT / SOURCE BUS' : `STAGE LEVEL ${colIdx}`}</text>)}
+    {sortedCols.map((colKey, colIdx) => <text key={`hdr-${colKey}`} x={28 + colIdx * 242} y={24} fontSize="9" fill="var(--svg-muted)" letterSpacing="0.8">{colIdx === 0 ? 'INPUT / SOURCE BUS' : `STAGE LEVEL ${colIdx}`}</text>)}
     {stages.filter(stage => stage.inputRailId && stage.outputRailId).map(stage => {
       const a = position.get(stage.inputRailId!), b = position.get(stage.outputRailId!);
       if (!a || !b) return null;
@@ -932,35 +932,35 @@ function PowerGraphSvg({ design, selection, onSelect }: { design: PowerDesign; s
       const pillW = Math.max(58, label.length * 5.6 + 12);
       const pillY = (y1 + y2) / 2 - 20;
       return <g key={stage.id}>
-        <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="#22d3ee" strokeOpacity="0.18" strokeWidth="5" />
-        <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="#22d3ee" strokeOpacity="0.82" strokeWidth="1.75" markerEnd="url(#power-arrow)" />
-        <rect x={mid - pillW / 2} y={pillY} width={pillW} height="17" rx="8.5" fill="#091526" stroke="#1e496d" strokeWidth="1" />
-        <text x={mid} y={pillY + 11.5} textAnchor="middle" fontSize="9.5" fill="#7dd3fc" fontWeight="600">{label}</text>
+        <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="var(--svg-edge)" strokeOpacity="0.16" strokeWidth="5" />
+        <path d={`M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`} fill="none" stroke="var(--svg-edge)" strokeOpacity="0.82" strokeWidth="1.75" markerEnd="url(#power-arrow)" />
+        <rect x={mid - pillW / 2} y={pillY} width={pillW} height="17" rx="8.5" fill="var(--svg-pill-bg)" stroke="var(--svg-pill-border)" strokeWidth="1" />
+        <text x={mid} y={pillY + 11.5} textAnchor="middle" fontSize="9.5" fill="var(--svg-pill-text)" fontWeight="600">{label}</text>
       </g>;
     })}
     {lanes.map(rail => {
       const p = position.get(rail.id)!;
       const railLoads = loads.filter(load => load.railId === rail.id);
       const railCaps = decoupling.filter(cap => cap.railId === rail.id);
-      const accent = rail.kind === 'source' ? '#14b8a6' : rail.kind === 'converted' ? '#38bdf8' : rail.kind === 'load' ? '#a78bfa' : '#f59e0b';
+      const accent = rail.kind === 'source' ? '#0d9488' : rail.kind === 'converted' ? 'var(--svg-edge)' : rail.kind === 'load' ? '#7c3aed' : '#d97706';
       return <g key={rail.id} className={`power-node ${rail.kind}`} transform={`translate(${p.x} ${p.y})`} role="button" tabIndex={0} aria-label={`电源轨 ${rail.name}`} onClick={() => onSelect({ kind: 'rail', id: rail.id })} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect({ kind: 'rail', id: rail.id }); } }}>
         <rect width="162" height="48" rx="8" className={selection?.kind === 'rail' && selection.id === rail.id ? 'selected' : ''} />
         <line x1="3" y1="8" x2="3" y2="40" stroke={accent} strokeWidth="3" strokeLinecap="round" />
         <text x="11" y="19" fontSize="11" fontWeight="600">{rail.name.slice(0, 18)}</text>
         <text x="11" y="35" fontSize="9.5">{rail.voltageTypicalV == null ? '电压待确认' : `${rail.voltageTypicalV} V`}{rail.currentMaxA ? ` · 限 ${rail.currentMaxA}A` : ''}</text>
-        {railCaps.length > 0 && <text x="154" y="18" textAnchor="end" fontSize="8.5" fill="#67e8f9">C×{railCaps.length}</text>}
-        {railLoads.length > 0 && <text x="154" y="35" textAnchor="end" fontSize="8.5" fill="#34d399">负载×{railLoads.length}</text>}
+        {railCaps.length > 0 && <text x="154" y="18" textAnchor="end" fontSize="8.5" fill="var(--svg-sub)">C×{railCaps.length}</text>}
+        {railLoads.length > 0 && <text x="154" y="35" textAnchor="end" fontSize="8.5" fill="var(--emerald-text)">负载×{railLoads.length}</text>}
       </g>;
     })}
     {shownUnknowns.length > 0 && <g>
-      <line x1="24" y1={diagRowY - 12} x2={totalWidth - 24} y2={diagRowY - 12} stroke="#1e3352" strokeDasharray="4 4" />
-      <text x="24" y={diagRowY - 17} fontSize="8.5" fill="#d97706" letterSpacing="0.7">UNRESOLVED DIAGNOSTICS (TOP {shownUnknowns.length})</text>
+      <line x1="24" y1={diagRowY - 12} x2={totalWidth - 24} y2={diagRowY - 12} stroke="var(--svg-divider)" strokeDasharray="4 4" />
+      <text x="24" y={diagRowY - 17} fontSize="8.5" fill="var(--amber-text)" letterSpacing="0.7">UNRESOLVED DIAGNOSTICS (TOP {shownUnknowns.length})</text>
       {shownUnknowns.map((unknown, index) => <g key={unknown.id} className="power-node unknown" transform={`translate(${24 + index * 160} ${diagRowY})`} role="button" tabIndex={0} aria-label={`未知项 ${unknown.field}：${unknown.reason}`} onClick={() => onSelect({ kind: 'unknown', id: unknown.id })} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect({ kind: 'unknown', id: unknown.id }); } }}>
         <rect width="152" height="42" rx="7" className={selection?.kind === 'unknown' && selection.id === unknown.id ? 'selected' : ''} />
         <text x="9" y="17" fontSize="9.5" fontWeight="600">未知 · {unknown.field}</text>
         <text x="9" y="32" fontSize="8.5">{unknown.reason.slice(0, 19)}</text>
       </g>)}
     </g>}
-    {hiddenAuxCount > 0 && <text x="24" y={totalHeight - 8} fontSize="9" fill="#647e9e">+ 已自动折叠 {hiddenAuxCount} 条非供电信号网络（GPIO / ADC / 局部连线），不计入直流主供电树</text>}
+    {hiddenAuxCount > 0 && <text x="24" y={totalHeight - 8} fontSize="9" fill="var(--svg-muted)">+ 已自动折叠 {hiddenAuxCount} 条非供电信号网络（GPIO / ADC / 局部连线），不计入直流主供电树</text>}
   </svg></div>;
 }

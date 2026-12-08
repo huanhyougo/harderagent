@@ -28,7 +28,7 @@ def check(url):
             response = page.request.post(url + '/api/projects', data={'name': '嘉立创原理图联调'})
             assert response.status == 201
             project = response.json()
-        page.evaluate('(id) => { localStorage.setItem("harder.project", id); localStorage.setItem("harder.split", "35"); }', project['id'])
+        page.evaluate('(id) => { localStorage.setItem("harder.project", id); localStorage.setItem("harder.split", "65"); }', project['id'])
         page.reload(wait_until='networkidle')
         expect(page.locator('.project-title')).to_contain_text('嘉立创原理图联调')
         page.get_by_role('tab', name='原理图', exact=True).click()
